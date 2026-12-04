@@ -523,9 +523,13 @@ test('a key whose first line is far above the tail is still masked', () => {
   assert.ok(tail.endsWith('done'));
 });
 
-// The branch's test script prints `output` and exits with `code`.
-function runPrinting(output, code = 1) {
+const declared = names => JSON.stringify({ dependencies: Object.fromEntries(names.map(n => [n, '*'])) });
+const DECLARED = ['esbuild', 'left-pad', '@scope/pkg', 'lodash'];
+
+// The branch's test script prints `output` and exits with `code`; `files` are added to the branch.
+function runPrinting(output, code = 1, files = { 'package.json': declared(DECLARED) }) {
   const repo = makeRepo();
+  for (const [file, content] of Object.entries(files)) write(repo, file, content);
   write(repo, 'run-tests.js', `console.log('tests 3'); process.stderr.write(${JSON.stringify(output)}); process.exitCode = ${code};`);
   commit(repo);
   return run(repo);
@@ -584,10 +588,61 @@ test('real Node errors: a missing package gets the note, a missing relative file
   ]) {
     const repo = makeRepo({ cmd: ['node', file], minTests: 0 });
     write(repo, file, source);
+    write(repo, 'package.json', declared(['haku-no-such-package']));
     sh(repo, 'add', '-A');
     sh(repo, 'commit', '-q', '-m', 'entry');
     const r = verify({ profile: 'unit', cwd: repo, base: 'main', trustWorkingCopy: true });
     assert.strictEqual(r.status, 'fail', source);
     assert.strictEqual(environmentNote(r).length, noted ? 1 : 0, `${source}: ${r.outputTail}`);
+  }
+});
+
+const missingEsbuild = "Error: Cannot find module 'esbuild'\n";
+
+test('a declared package that is not installed gets the note, whichever dependency field declares it', () => {
+  for (const key of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+    const r = runPrinting(missingEsbuild, 1, { 'package.json': JSON.stringify({ [key]: { esbuild: '*' } }) });
+    assert.strictEqual(environmentNote(r).length, 1, key);
+  }
+});
+
+test('an undeclared package is a code failure without the environment note', () => {
+  const r = runPrinting("Error: Cannot find module 'esbiuld'\n");
+  assert.strictEqual(r.status, 'fail');
+  assert.deepStrictEqual(environmentNote(r), []);
+});
+
+test('only the declared and absent packages are named', () => {
+  const r = runPrinting(`${missingEsbuild}Error: Cannot find module 'typo-pkg'\n`);
+  assert.ok(environmentNote(r)[0].includes("'esbuild'"));
+  assert.ok(!environmentNote(r)[0].includes('typo-pkg'));
+});
+
+test('a wrong subpath of an installed package gets no note, also for scoped names', () => {
+  const files = {
+    'package.json': declared(DECLARED),
+    'node_modules/lodash/package.json': '{}',
+    'node_modules/@scope/pkg/package.json': '{}'
+  };
+  const r = runPrinting("Cannot find module 'lodash/nope'\nCannot find module '@scope/pkg/nope.js'\n", 1, files);
+  assert.strictEqual(r.status, 'fail');
+  assert.deepStrictEqual(environmentNote(r), []);
+});
+
+test('a package installed in a parent node_modules of the verified folder counts as present', () => {
+  const repo = makeRepo({ cwd: 'web' });
+  write(repo, 'web/package.json', declared(['esbuild']));
+  write(repo, 'web/run-tests.js', `console.log('tests 3'); process.stderr.write(${JSON.stringify(missingEsbuild)}); process.exitCode = 1;`);
+  commit(repo);
+  assert.strictEqual(environmentNote(run(repo)).length, 1);
+  write(repo, 'node_modules/esbuild/package.json', '{}');
+  assert.deepStrictEqual(environmentNote(run(repo)), []);
+});
+
+test('a missing or unusable package.json gives no note and does not break verify', () => {
+  for (const pkg of [null, '{ not json', 'null', '{"dependencies":"esbuild"}', '{"dependencies":["esbuild"]}']) {
+    const r = runPrinting(missingEsbuild, 1, pkg === null ? {} : { 'package.json': pkg });
+    assert.strictEqual(r.status, 'fail', String(pkg));
+    assert.deepStrictEqual(environmentNote(r), [], String(pkg));
   }
 });

@@ -82,6 +82,26 @@ function missingPackages(output) {
   return [...new Set(names)];
 }
 
+const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+const isPlainObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// Of the packages not found, those this folder's package.json declares and no node_modules reachable from the folder
+// holds: only these point to a missing installation. An undeclared name or a wrong path inside an installed package
+// is a fault in the code. Without a readable package.json nothing is claimed.
+function notInstalled(dir, names) {
+  let pkg;
+  try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch (e) { return []; }
+  if (!isPlainObject(pkg)) return [];
+  const declares = name => DEPENDENCY_FIELDS.some(k => isPlainObject(pkg[k]) && Object.prototype.hasOwnProperty.call(pkg[k], name));
+  const installed = name => {
+    for (let at = path.resolve(dir); ; at = path.dirname(at)) {
+      if (fs.existsSync(path.join(at, 'node_modules', name))) return true;
+      if (path.dirname(at) === at) return false;
+    }
+  };
+  return names.filter(n => declares(n) && !installed(n));
+}
+
 // pass   : exit 0, enough tests ran, no test file deleted or net-shrunk
 // review : exit 0 but a test file lost more lines than it gained (orchestrator must look)
 // fail   : non-zero exit, too few tests ran, or a test file was deleted
@@ -95,7 +115,8 @@ function verify({ profile, cwd, base, trustWorkingCopy = false, timeoutMs = 6000
   }
 
   const finish = startEvidence({ cwd, profile, base, trustWorkingCopy });
-  const run = spawnProfile(p.cmd, path.join(cwd, p.cwd || '.'), timeoutMs);
+  const runDir = path.join(cwd, p.cwd || '.');
+  const run = spawnProfile(p.cmd, runDir, timeoutMs);
   const output = `${run.stdout || ''}${run.stderr || ''}`;
   const exitCode = run.status === null ? -1 : run.status;
   const testCount = countTests(output, p.countPattern);
@@ -104,9 +125,9 @@ function verify({ profile, cwd, base, trustWorkingCopy = false, timeoutMs = 6000
   const reasons = [];
   if (exitCode !== 0) reasons.push(`command exited ${exitCode}`);
   // Said next to the failure, never instead of it: the status stays fail.
-  const missing = exitCode !== 0 ? missingPackages(output) : [];
+  const missing = exitCode !== 0 ? notInstalled(runDir, missingPackages(output)) : [];
   if (missing.length) {
-    reasons.push(`possible environment problem, not necessarily a test failure: dependencies may be missing in this folder (not found: ${missing.slice(0, 5).map(n => `'${n}'`).join(', ')}); `
+    reasons.push(`possible environment problem, not necessarily a test failure: dependencies may be missing in this folder (declared in package.json but not installed: ${missing.slice(0, 5).map(n => `'${n}'`).join(', ')}); `
       + 'install them here, or list node_modules under "linkFromMain" in .haku/config.json for new workers, then run verify again');
   }
   if (p.minTests && (testCount === null || testCount < p.minTests)) {

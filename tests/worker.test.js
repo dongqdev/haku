@@ -222,6 +222,8 @@ test('no dependency warning when linking provided node_modules, nothing is decla
     ['empty dependencies', { dependencies: {}, devDependencies: {} }, {}, []],
     ['unreadable package.json', '{ not json', {}, []],
     ['package.json is null', 'null', {}, []],
+    ['string-valued dependencies', { dependencies: 'dep' }, {}, []],
+    ['array-valued dependencies', { devDependencies: ['dep'] }, {}, []],
     ['main checkout not installed', { dependencies: { dep: '*' } }, { installed: false }, []]
   ];
   for (const [name, pkg, opts, link] of cases) {
@@ -229,6 +231,23 @@ test('no dependency warning when linking provided node_modules, nothing is decla
     const w = startWorker({ cwd: repo, issue: 13, title: 'quiet', base: 'main', home, linkFromMain: link });
     assert.strictEqual(w.warnings, undefined, name);
   }
+});
+
+test('when linkFromMain names node_modules but linking did not provide it, only installing is advised', t => {
+  const { repo, home } = setupNode({ dependencies: { dep: '*' } }, { installed: false });
+  // a main node_modules that is a link to a folder outside the repository is never linked into a worktree
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'eh-worker-outside-'));
+  try {
+    fs.symlinkSync(outside, path.join(repo, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (e) {
+    t.skip(`cannot create a directory link: ${e.message}`);
+    return;
+  }
+  const w = startWorker({ cwd: repo, issue: 16, title: 'unlinked', base: 'main', home, linkFromMain: ['node_modules'] });
+  assert.strictEqual(w.linked, undefined);
+  assert.strictEqual(w.warnings.length, 1);
+  assert.match(w.warnings[0], /"linkFromMain" names node_modules but it could not be linked: install the dependencies in the worktree/);
+  assert.ok(!w.warnings[0].includes('.haku/config.json'));
 });
 
 test('worker-rm removes only the dependency link: the target and its content survive, also when abandoning', () => {

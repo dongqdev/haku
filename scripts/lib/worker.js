@@ -101,11 +101,22 @@ function linkDependencies(cwd, dir, names) {
 
 // A fresh worktree of a Node project whose main checkout is installed but which has no node_modules itself fails
 // its first test run in a way that looks like unrelated environment trouble, so it is said up front, with the
-// remedy. Nothing is installed or run here. Null when there is nothing to warn about.
+// remedy. Nothing is installed or run here. Null when there is nothing to warn about, or when that cannot be told:
+// advice must never fail a worker start that has already made its worktree.
 function dependencyWarning(cwd, dir, configured) {
-  let pkg;
-  try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch (e) { return null; }
-  const declares = ['dependencies', 'devDependencies'].some(k => pkg && pkg[k] && Object.keys(pkg[k]).length > 0);
+  try {
+    return missingModulesAdvice(cwd, dir, configured);
+  } catch (e) {
+    return null;
+  }
+}
+
+function missingModulesAdvice(cwd, dir, configured) {
+  const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  const declares = ['dependencies', 'devDependencies'].some(k => {
+    const field = pkg && pkg[k];
+    return field !== null && typeof field === 'object' && !Array.isArray(field) && Object.keys(field).length > 0;
+  });
   if (!declares || fs.existsSync(path.join(dir, 'node_modules')) || !fs.existsSync(path.join(mainCheckout(cwd), 'node_modules'))) return null;
   const start = `the new worktree ${dir} has no node_modules although package.json declares dependencies, so tests and verify there will likely fail with missing modules. `;
   if (configured.includes('node_modules')) return `${start}"linkFromMain" names node_modules but it could not be linked: install the dependencies in the worktree.`;
