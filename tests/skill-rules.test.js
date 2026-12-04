@@ -66,27 +66,34 @@ test('build step 10: a conflicting pull request ends the CI watcher at once and 
   guarded('skills/build/SKILL.md', loopStep(10, '\n## '), [
     /ends at once, without waiting for CI, when the pull request's `mergeStateStatus` is `DIRTY` or `mergeable` is `CONFLICTING`/,
     /reports "충돌, CI 시작 안 됨"/,
-    /have the worker redo the branch on top of the latest default branch/
+    /read at the start and on every round; with an event or Monitor watcher, also on each scheduled check/,
+    /have the worker merge the latest default branch into the task branch \(`git fetch origin`, `git merge origin\/<default branch> --no-edit`\), resolve, test and do a normal push, never a forced one \(step 7 applies before it\)/,
+    /When conflicts in code were resolved by hand, the review gate \(step 4\) runs again on the new diff/
   ]);
 });
 
 test('build step 3: a missing or empty report of a continued worker is judged from the worktree, not asked for again', () => {
   guarded('skills/build/SKILL.md', loopStep(3, '\n4. **'), [
-    /report from a continued worker does not arrive or is empty, do not ask it for the same report again/,
-    /judge from the worktree's `git log`, `git status`, changed file list \(`git diff --name-only <base>\.\.\.HEAD`\) and `issues\.js verify`/
+    /continued worker has finished or stopped \(its completion notice arrived, or it is no longer running\) and its report did not arrive or is empty, do not ask it for the same report again/,
+    /judge from the worktree's `git log`, `git status`, changed file list \(`git diff --name-only <base>\.\.\.HEAD`\) and `issues\.js verify`/,
+    /write the summary for step 8 yourself from what you read/,
+    /While it is still running, wait/
   ]);
 });
 
 test('build step 4: the worktree is clean and no leftover process uses it', () => {
   guarded('skills/build/SKILL.md', loopStep(4, '\n5. **'), [
     /`git -C <worktree> status --porcelain` prints nothing/,
-    /no leftover process still uses that worktree/
+    /no other process the worker left behind still uses that worktree/,
+    /A session worker's own session, which runs there until `worker-rm`, is expected and does not count/
   ]);
 });
 
 test('worker pitfalls: no interactive git, experiments on copies only, no background process left', () => {
   guarded('agents/worker.md', between('\n## Pitfalls', '\n## '), [
     /Never run interactive git \(`git checkout -p`, `git add -i`, `git rebase -i` and the like\)/,
+    /Run no git command that opens an editor either: pass `-m` or `--no-edit`, and set `GIT_EDITOR=true` for `--continue`/,
+    /run it again after any merge of the default branch or rebase/,
     /only on temporary copies/,
     /never rewrite worktree source with `sed -i` or similar for an experiment/,
     /Before finishing, confirm that no background process you started is still running/

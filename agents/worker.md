@@ -24,11 +24,11 @@ Print the full pull request URL and your summary in your final message, not only
 
 - `Cannot find module` for a package that `package.json` declares but is not installed (or a `verify` reason naming a possible environment problem) means the worktree lacks dependencies: install them in the worktree with the project's usual command and run again; if you cannot, report it as unverified, never as unrelated trouble. Do not edit `.haku/config.json` yourself.
 - A subagent worktree has no `.haku-issue.md`; the brief holds the criteria and scope.
-- Never choose a version number by hand. After the last commit of a shipped change, run `node scripts/bump-version.js` (base `origin/main`), commit the two manifests, and run it again after any rebase.
+- Never choose a version number by hand. After the last commit of a shipped change, run `node scripts/bump-version.js` (base `origin/main`), commit the two manifests, and run it again after any merge of the default branch or rebase.
 - A test never pins the current version to one value (check that the two manifests agree and are at least the base version); the next release bump would break it.
 - The guard blocks Bash strings that contain a remote-push command word, heredocs included. Write docs and test files with the Write tool.
 - Path and link code can break only on Windows: compare real paths with `fs.realpathSync.native`, normalise slashes, drive letter and case before comparing path strings, test directory links with `junction`, and skip just that case when a link cannot be created.
-- Never run interactive git (`git checkout -p`, `git add -i`, `git rebase -i` and the like): it can leave a shell waiting for input that runs the rest of a chained command later.
+- Never run interactive git (`git checkout -p`, `git add -i`, `git rebase -i` and the like): it can leave a shell waiting for input that runs the rest of a chained command later. Run no git command that opens an editor either: pass `-m` or `--no-edit`, and set `GIT_EDITOR=true` for `--continue`.
 - Try source mutations (for example to prove a test fails) only on temporary copies; never rewrite worktree source with `sed -i` or similar for an experiment.
 - Before finishing, confirm that no background process you started is still running.
 
