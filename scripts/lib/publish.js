@@ -4,27 +4,13 @@ const { BASE_LABEL, typeLabel, kindLabel, WORK_KINDS, withPrefix, stripPrefix } 
 const { WORKER_MODES } = require('./config');
 const { matcher } = require('./weaken');
 const { reasonProblem, hasHarnessLine, isOneLine } = require('./worker-mode');
+const { negativeClaimWarnings } = require('./negative-claims');
+const { UNRESOLVED_MARKERS, findMarker } = require('./markers');
 
 // GitHub rejects titles over 256 characters; the prefix adds up to 12, so a draft title may use 244.
 const MAX_TITLE = 244;
 
 const KINDS = ['T1', 'T2', 'T3'];
-
-// An unclear point is written into a draft as one of these markers and resolved with the user before anything is
-// published. The Korean marker is matched exactly, the English one case-insensitively. A half-written marker
-// (no closing bracket, or no brackets) is deliberately not a marker.
-const UNRESOLVED_MARKERS = ['[확인 필요]', '[NEEDS CLARIFICATION]'];
-
-// Returns the first marker found in the text, or null. The text is compared in a normalised form so that spacing
-// and width variants are caught too: full-width brackets (NFKC), no space or several spaces or a line break inside
-// the marker, any letter case. A bracketed phrase in other words is not a marker (see the plan skill for how to
-// mention the marker itself).
-const squash = t => t.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-function findMarker(text) {
-  if (typeof text !== 'string') return null;
-  const flat = squash(text);
-  return UNRESOLVED_MARKERS.find(m => flat.includes(squash(m))) || null;
-}
 
 // A draft is the locally written, user-approved plan:
 // { assignee, sprint?, story:{id,title,body?,verify}, milestones:[{id,title,body?,verify,
@@ -143,11 +129,14 @@ function validateDraft(draft) {
 // Shipped behaviour (skills, agents, scripts) always updates the docs and bumps the plugin version, so a task whose
 // scope names those folders but leaves out README.md, README.en.md or .claude-plugin/** gets flagged at the scope
 // check later (measured: 22 of 391 writes on 42 tasks). A warning, never an error: a draft may leave them out on purpose.
+// Only a plugin repository has these files: when the default branch tree (files) is known and its root has no
+// .claude-plugin/, nothing is asked. An unreadable tree keeps the warning.
 const SHIPPED = /^(?:\.\/)?(?:skills|agents|scripts)(?:\/|$)/;
 const SHARED = ['README.md', 'README.en.md', '.claude-plugin/plugin.json'];
 
-function defaultScopeWarnings(draft) {
+function defaultScopeWarnings(draft, files = null) {
   const warnings = [];
+  if (Array.isArray(files) && !files.some(f => f.startsWith('.claude-plugin/'))) return warnings;
   for (const m of (draft && draft.milestones) || []) {
     for (const t of m.tasks || []) {
       const globs = (Array.isArray(t.scope) ? t.scope : []).filter(g => typeof g === 'string');
@@ -164,7 +153,8 @@ function defaultScopeWarnings(draft) {
 // A scope entry without wildcards names one file; if the default branch has no such file (and the task does not
 // list it in newFiles) the draft probably misspells it (vite.config.js vs vite.config.mjs). A warning, never an error.
 // files: every path of the default branch tree. A same-folder file that differs only by extension is suggested.
-const hasWildcard = g => /[*?\[{]/.test(g);
+// [ and ] are literal, as in the scope matcher (weaken.js): app/[id]/page.tsx names one file.
+const hasWildcard = g => /[*?{]/.test(g);
 function missingPathWarnings(draft, files) {
   const warnings = [];
   if (!Array.isArray(files)) return warnings;
@@ -185,6 +175,34 @@ function missingPathWarnings(draft, files) {
     }
   }
   return warnings;
+}
+
+// A worker cannot commit what git ignores. A scope entry (for a wildcard: its fixed folder prefix) that is ignored
+// is a warning; a file the task says it will create there is an error. isIgnored: see git-ignore.js; only a clear
+// "true" counts. A path the default branch already has is tracked, whatever the rules say.
+function ignoredPathFindings(draft, isIgnored, files) {
+  const errors = [];
+  const warnings = [];
+  if (!isIgnored) return { errors, warnings };
+  const tree = Array.isArray(files) ? files : [];
+  const clean = raw => String(raw).trim().replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
+  const onBranch = p => tree.some(f => f === p || f.startsWith(p.endsWith('/') ? p : `${p}/`));
+  const left = p => Boolean(p) && !onBranch(p) && isIgnored(p) === true;
+  for (const m of (draft && draft.milestones) || []) {
+    for (const t of m.tasks || []) {
+      for (const raw of Array.isArray(t.newFiles) ? t.newFiles : []) {
+        if (left(clean(raw))) errors.push(`task ${t.id}: newFiles "${raw}": git이 추적하지 않는 경로 (ignored by git, so the new file cannot be committed); choose another path or change the ignore rule`);
+      }
+      for (const raw of Array.isArray(t.scope) ? t.scope : []) {
+        if (typeof raw !== 'string') continue;
+        const parts = clean(raw).split('/');
+        const wild = parts.findIndex(hasWildcard);
+        const target = wild === -1 ? parts.join('/') : parts.slice(0, wild).map(x => `${x}/`).join('');
+        if (left(target)) warnings.push(`task ${t.id}: scope "${raw}": git이 추적하지 않는 경로 ("${target}" is ignored by git); check that what the task changes there gets committed`);
+      }
+    }
+  }
+  return { errors, warnings };
 }
 
 // Parents first; tasks ordered so every dependency is created before its dependent.
@@ -242,12 +260,16 @@ function renderBody(entry, numbers, children = []) {
 
 // state.numbers persists draftId -> issue number so an interrupted publish resumes
 // without creating duplicates.
-function publish(host, draft, { apply = false, state = { numbers: {} }, orchestrator = null, titlePrefix = true, files = null } = {}) {
+function publish(host, draft, { apply = false, state = { numbers: {} }, orchestrator = null, titlePrefix = true, files = null, isIgnored = null } = {}) {
   const errors = validateDraft(draft);
   if (errors.length) return { ok: false, errors };
 
+  const ignored = ignoredPathFindings(draft, isIgnored, files);
+  if (ignored.errors.length) return { ok: false, errors: ignored.errors };
+
   const entries = flatten(draft);
-  const warnings = [...defaultScopeWarnings(draft), ...missingPathWarnings(draft, files)];
+  const warnings = [...defaultScopeWarnings(draft, files), ...missingPathWarnings(draft, files), ...ignored.warnings,
+    ...negativeClaimWarnings(draft)];
   const numbers = new Map(Object.entries(state.numbers));
   const plan = entries.map(e => ({
     key: e.key,
@@ -289,4 +311,4 @@ function publish(host, draft, { apply = false, state = { numbers: {} }, orchestr
   return { ok: true, dryRun: false, plan, errors: [], warnings, numbers: Object.fromEntries(numbers) };
 }
 
-module.exports = { UNRESOLVED_MARKERS, findMarker, validateDraft, defaultScopeWarnings, missingPathWarnings, flatten, renderBody, publish };
+module.exports = { UNRESOLVED_MARKERS, findMarker, validateDraft, defaultScopeWarnings, missingPathWarnings, ignoredPathFindings, flatten, renderBody, publish };
