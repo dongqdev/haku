@@ -150,7 +150,7 @@ const draftRules = between('\n## 2. Draft', '\n## 3. ');
 test('plan draft: changed behaviour brings the old tests that assert it into the task', () => {
   guarded('skills/plan/SKILL.md', draftRules, [
     /When a task changes existing behaviour, find the existing tests that assert it \(search the tests for the changed paths, function names and strings\)/,
-    /put those files in its `scope` or write "adapt this test to the new behaviour" as an acceptance criterion/,
+    /Those existing test files must be in its `scope`; its acceptance may in addition say "adapt this test to the new behaviour"/,
     /for example, a task that turns a redirect into a screen also owns the test that expects the redirect/
   ]);
 });
@@ -159,7 +159,7 @@ test('plan draft: an outside field or behaviour an acceptance criterion needs is
   guarded('skills/plan/SKILL.md', draftRules, [
     /When an acceptance criterion depends on a specific field or behaviour of an external API or service, confirm it before drafting \(the read-only `researcher`, official documentation or a real response\)/,
     /record one line in the task body: what was confirmed and the source, with the result/,
-    /If it cannot be confirmed, keep the `\[확인 필요\]` marker on that criterion/
+    /If it cannot be confirmed, keep the `\[확인 필요\]` marker on that criterion and resolve it with the user before publish, as the marker rule above says/
   ]);
 });
 
