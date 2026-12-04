@@ -6,9 +6,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { scopeAdd, SCOPE_ADD_MARKER } = require('../scripts/lib/scope-add');
+const { scopeAdd, headTree, SCOPE_ADD_MARKER } = require('../scripts/lib/scope-add');
 const { scopeParts } = require('../scripts/lib/weaken');
 const { createGitHubHost } = require('../scripts/lib/github-host');
+const { judge } = require('../scripts/lib/hook-common');
 
 const labels = type => [{ name: 'haku' }, { name: `type:${type}` }];
 const taskBody = (scope, { parent = 1, eol = '\n' } = {}) => [
@@ -33,7 +34,7 @@ function fakeHost(issues) {
 const story = { number: 1, title: 'story', body: '', state: 'open', labels: labels('story') };
 const task = (number, body, extra = {}) => ({ number, title: `t${number}`, body, state: 'open', labels: labels('task'), ...extra });
 
-const add = (host, extra = {}) => scopeAdd({ host, issue: 5, files: 'docs/a.md', reason: 'needed', workers: () => [], ...extra });
+const add = (host, extra = {}) => scopeAdd({ host, issue: 5, files: 'docs/a.md', reason: 'needed', workers: () => [], tree: () => [], ...extra });
 
 test('adds only the new entries to the Scope line and records reason and previous value', () => {
   const host = fakeHost([story, task(5, taskBody('src/a.js, tests/**'))]);
@@ -210,4 +211,89 @@ test('the command needs --issue, --files and --reason before it touches the host
     assert.match(r.stderr, pattern);
   }
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('refuses entries that would open the whole repository', () => {
+  const bad = ['**', '*', '**/*', '{**,x}', 'x,{**,y}', '**/*.md', '*.js', 'README*', 'src*/a.js', '{src,*}/a.js',
+    '{,src}/**', '{a,{**,b}}', '{src/**,*.md}', '.', '..', './**', '../**', '?', 'src/a.js,**'];
+  for (const files of bad) refuses(fakeHost([story, task(5, taskBody('a'))]), { files }, /name a folder or file|--files entry/);
+  for (const files of ['**', '{**,x}', '**/*.md', '*.js']) refuses(fakeHost([story, task(5, taskBody('a'))]), { files }, /name a folder or file/);
+});
+
+test('accepts wildcards below a named folder', () => {
+  const host = fakeHost([story, task(5, taskBody('a'))]);
+  assert.deepStrictEqual(add(host, { files: 'src/**,src/**/*.md,lib/*.js,{docs,test}/**' }).added.length, 4);
+});
+
+const tree = () => [
+  { type: 'tree', path: 'docs' }, { type: 'blob', path: 'docs/a.md' }, { type: 'tree', path: 'lib/x' }, { type: 'blob', path: 'README.md' }
+];
+
+test('a name that is a folder on HEAD is warned and written as covering the whole folder', () => {
+  for (const [files, folder] of [['docs', 'docs'], ['Docs', 'Docs'], ['lib/{x,y.js}', 'lib/x']]) {
+    const host = fakeHost([story, task(5, taskBody('a'))]);
+    const r = add(host, { files, tree });
+    assert.ok(r.warnings.some(w => w.includes(`"${folder}"`) && /whole folder/.test(w)), files);
+    assert.ok(host.calls.comments[0].body.includes(`covers the whole folder, 폴더 전체: ${folder}`), files);
+  }
+});
+
+test('a file on HEAD and a wildcard entry get no folder note', () => {
+  const host = fakeHost([story, task(5, taskBody('a'))]);
+  const r = add(host, { files: 'README.md,docs/a.md,src/**', tree });
+  assert.deepStrictEqual(r.warnings, []);
+  assert.doesNotMatch(host.calls.comments[0].body, /whole folder|file or folder/);
+});
+
+test('a name that cannot be told is written as file or folder', () => {
+  for (const extra of [{ files: 'new/thing', tree }, { files: 'new/thing', tree: () => { throw new Error('no git'); } }]) {
+    const host = fakeHost([story, task(5, taskBody('a'))]);
+    add(host, extra);
+    assert.match(host.calls.comments[0].body, /`new\/thing` \(file or folder/);
+  }
+});
+
+const tempDir = t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haku-scope-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+
+test('headTree reads folders and files of HEAD from any folder of the checkout', t => {
+  const dir = tempDir(t);
+  const git = (...args) => assert.strictEqual(spawnSync('git', args, { cwd: dir }).status, 0, args.join(' '));
+  assert.throws(() => headTree(dir), /ls-tree/);
+  git('init', '-q');
+  fs.mkdirSync(path.join(dir, 'docs'));
+  fs.writeFileSync(path.join(dir, 'docs', 'a b.md'), 'x');
+  git('add', '-A');
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'init');
+  assert.deepStrictEqual(headTree(path.join(dir, 'docs')), [{ type: 'tree', path: 'docs' }, { type: 'blob', path: 'docs/a b.md' }]);
+});
+
+test('the running-worker warning says what the scope-check hook does with the copy in the worktree', t => {
+  const dir = tempDir(t);
+  fs.mkdirSync(path.join(dir, '.haku'));
+  fs.writeFileSync(path.join(dir, '.haku', 'config.json'), '{}');
+  const record = { issue: 5, branch: 'task/5-x', path: dir, scope: ['src/a.js'] };
+  const warn = () => add(fakeHost([story, task(5, taskBody('src/a.js'))]), { workers: () => [record] }).warnings.join('\n');
+  assert.match(warn(), /holds no \.haku-issue\.md.*judges nothing/);
+  assert.strictEqual(judge({ cwd: dir, file: 'docs/a.md' }).verdict, 'skip');
+
+  const copy = path.join(dir, '.haku-issue.md');
+  fs.writeFileSync(copy, taskBody('src/a.js'));
+  const w = warn();
+  assert.match(w, /scope-check hook.*copy from the start in \.haku-issue\.md/);
+  assert.match(w, /still flagged as outside the Scope.*never blocked/);
+  assert.match(w, /Telling the worker does not change that copy/);
+  // what the warning claims is what the hook does, and scope-add leaves the copy alone
+  assert.strictEqual(judge({ cwd: dir, file: 'docs/a.md' }).verdict, 'outside');
+  assert.strictEqual(fs.readFileSync(copy, 'utf8'), taskBody('src/a.js'));
+});
+
+test('refuses a reason of more than one line', () => {
+  const sep = String.fromCharCode(0x2028);
+  for (const reason of ['a\nb', 'a\r\nb', 'a\rb', 'a\n', `a${sep}b`, 'a\tb']) {
+    refuses(fakeHost([story, task(5, taskBody('a'))]), { reason }, /--reason must be a single line/);
+  }
 });

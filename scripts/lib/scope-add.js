@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
 const { harnessSection, visibleText, isOneLine } = require('./worker-mode');
 const { scopeParts, scopeEntries, expandBraces, matcher } = require('./weaken');
 const { assertTaskIssue } = require('./worker');
@@ -25,6 +28,46 @@ function balancedBraces(text) {
   return depth === 0;
 }
 
+const hasWildcard = g => /[*?]/.test(g);
+
+// A wildcard is only accepted below a folder that is named in full ("src/**", not "**", "*.js" or "src*/x"), in
+// every alternative of the braces. "", "." and ".." name no folder.
+function opensRepository(entry) {
+  return expandBraces(entry).some(one => {
+    const [first, ...rest] = one.split('/');
+    return ['', '.', '..'].includes(first) || hasWildcard(first) || (!rest.length && hasWildcard(one));
+  });
+}
+
+// Every path of HEAD in `cwd` with its type ("tree" is a folder). Throws when git cannot say.
+function headTree(cwd) {
+  const r = spawnSync('git', ['ls-tree', '-r', '-t', '-z', '--full-tree', 'HEAD'], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
+  if (r.status !== 0) throw new Error(`git ls-tree failed: ${(r.stderr || (r.error && r.error.message) || '').trim()}`);
+  return r.stdout.split('\0').filter(Boolean).map(row => {
+    const tab = row.indexOf('\t');
+    return { type: row.slice(0, tab).split(' ')[1], path: row.slice(tab + 1) };
+  });
+}
+
+// What the names without a wildcard in each entry are on HEAD: { entry, folders, unknown }. A plain name in a Scope
+// also covers the folder of that name. Names are compared without case, as the Scope matcher does.
+function nameKinds(tree, entries) {
+  let rows = null;
+  try {
+    rows = tree();
+  } catch (err) { /* every name stays unknown */ }
+  return entries.map(entry => {
+    const folders = [];
+    const unknown = [];
+    for (const name of expandBraces(entry).filter(n => !hasWildcard(n))) {
+      const hits = (rows || []).filter(r => r.path.toLowerCase() === name.toLowerCase());
+      if (hits.some(r => r.type !== 'blob')) folders.push(name);
+      else if (!hits.length) unknown.push(name);
+    }
+    return { entry, folders, unknown };
+  });
+}
+
 // The entries of --files, each exactly as the Scope parser will read it back.
 function parseFiles(files) {
   if (typeof files !== 'string' || !files.trim()) throw new Error('--files <a,b> is required');
@@ -37,12 +80,16 @@ function parseFiles(files) {
       const hint = read.globs && !read.ignored.length && read.globs[0] !== entry ? ` (it would be read as "${read.globs.join(', ')}")` : '';
       throw new Error(`--files entry "${entry}" is not a path pattern the Scope line can hold as written${hint}`);
     }
+    if (opensRepository(entry)) {
+      throw new Error(`--files entry "${entry}" has no fixed path in front and would open the whole repository: name a folder or file (for example "src/**/*.js")`);
+    }
   }
   return [...new Set(entries)];
 }
 
 function checkReason(reason) {
   if (typeof reason !== 'string' || !reason.trim()) throw new Error('--reason <text> is required: say why the scope grows');
+  if (!isOneLine(reason)) throw new Error('--reason must be a single line (no line breaks, tabs or control characters)');
   // a hidden comment in the posted text could pose as one of haku's own markers
   if (reason.includes('<!--')) throw new Error('--reason must not contain an HTML comment');
   return reason.trim();
@@ -90,7 +137,6 @@ function widenBody(body, number, entries) {
   return { added, previous: value, scope: line.replace(SCOPE_LINE, '').trim(), body: candidates[0] };
 }
 
-const hasWildcard = g => /[*?]/.test(g);
 const literalStart = g => g.split(/[*?]/)[0].toLowerCase();
 
 // Whether two Scope globs can name the same file. Deliberately generous for two wildcard patterns (their
@@ -139,30 +185,50 @@ function workerWarnings(workers, number) {
   const shown = Array.isArray(record.scope)
     ? `its record keeps the Scope from the start (${record.scope.join(', ')}), so pr-config-changes will warn that the Scope on the issue changed after the worker started and mark a watched file among the added ones as 범위 밖`
     : 'its record holds no Scope, so pr-config-changes will use the Scope now on the issue';
-  return [`a worker is running for #${number} (${record.branch}) and must be told about the new files; ${shown}`];
+  return [`a worker is running for #${number} (${record.branch}) and must be told about the new files; ${shown}; ${hookNote(record)}`];
 }
 
-function commentText({ added, previous, reason }) {
-  return `${SCOPE_ADD_MARKER}\nScope에 파일을 추가합니다.\n\n- 추가: ${added.map(a => `\`${a}\``).join(', ')}\n- 이유: ${reason}\n- 이전 값:\n\n~~~text\nScope: ${previous}\n~~~\n`;
+// What hooks/scope-check.js (opt-in) does in this worker's worktree: it judges by .haku-issue.md there, never by the
+// issue. scope-add does not touch that file.
+function hookNote(record) {
+  if (!record.path || !fs.existsSync(path.join(record.path, '.haku-issue.md'))) {
+    return 'its worktree holds no .haku-issue.md, so the scope-check hook has no Scope there and judges nothing';
+  }
+  return 'the scope-check hook (where it is switched on) keeps judging by the copy from the start in .haku-issue.md of its worktree, '
+    + 'so an Edit or Write to a newly added file is still flagged as outside the Scope (recorded, or asked about with --ask; never blocked). '
+    + 'Telling the worker does not change that copy; only a relaunched session worker gets a new one';
 }
 
-// `workers` returns the local worker records. The comment is posted before the body is edited, so a scope never
+function describeEntry({ entry, folders, unknown }) {
+  const notes = [];
+  if (folders.length) notes.push(`covers the whole folder, 폴더 전체: ${folders.join(', ')}`);
+  if (unknown.length) notes.push(`file or folder, HEAD에서 확인할 수 없음: ${unknown.join(', ')}`);
+  return `\`${entry}\`${notes.length ? ` (${notes.join('; ')})` : ''}`;
+}
+
+function commentText({ kinds, previous, reason }) {
+  return `${SCOPE_ADD_MARKER}\nScope에 파일을 추가합니다.\n\n- 추가: ${kinds.map(describeEntry).join(', ')}\n- 이유: ${reason}\n- 이전 값:\n\n~~~text\nScope: ${previous}\n~~~\n`;
+}
+
+// `workers` returns the local worker records and `tree` the paths of HEAD (see headTree). The comment is posted before the body is edited, so a scope never
 // grows without its record.
-function scopeAdd({ host, issue, files, reason, workers }) {
+function scopeAdd({ host, issue, files, reason, workers, tree }) {
   const why = checkReason(reason);
   const entries = parseFiles(files);
   const task = assertTaskIssue(host, issue);
   const next = widenBody(String(task.body || ''), issue, entries);
   const result = { issue, changed: next.added.length > 0, added: next.added, previous: next.previous, scope: next.scope, warnings: [] };
   if (!result.changed) return result;
-  host.commentIssue(issue, commentText({ added: next.added, previous: next.previous, reason: why }));
+  const kinds = nameKinds(tree, next.added);
+  host.commentIssue(issue, commentText({ kinds, previous: next.previous, reason: why }));
   try {
     host.updateIssueBody(issue, next.body);
   } catch (err) {
     throw new Error(`the comment on #${issue} was posted but the body was not changed; run scope-add again: ${String(err.message).split('\n')[0]}`);
   }
-  result.warnings = [...workerWarnings(workers, issue), ...overlapWarnings(host, { ...task, body: next.body }, next.added)];
+  const wide = kinds.flatMap(k => k.folders).map(n => `"${n}" is a folder on HEAD, so the added entry covers the whole folder`);
+  result.warnings = [...wide, ...workerWarnings(workers, issue), ...overlapWarnings(host, { ...task, body: next.body }, next.added)];
   return result;
 }
 
-module.exports = { scopeAdd, parseFiles, checkReason, widenBody, globsOverlap, SCOPE_ADD_MARKER };
+module.exports = { scopeAdd, parseFiles, checkReason, widenBody, globsOverlap, headTree, SCOPE_ADD_MARKER };

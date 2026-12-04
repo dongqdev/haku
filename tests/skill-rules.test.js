@@ -140,6 +140,7 @@ test('build: a scope that differs from the plan is asked, applied with scope-add
     /Apply an approved change only with `issues\.js scope-add /,
     /already delegated this progress to you, do not ask: tell them and go on/,
     /A delegation never lets the scope grow silently/,
-    /its record keeps the old scope/
+    /its record keeps the old scope/,
+    /scope-check hook .* keeps judging by the start-time copy in `\.haku-issue\.md`.*telling the worker does not change that/
   ]);
 });
