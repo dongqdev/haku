@@ -174,8 +174,37 @@ function lastMerged(prs, number) {
 
 const RETRY = 'if it was merged just now, run `git fetch origin` and retry in a moment';
 
-// A T1 pass on a task contains the work of that task: the merge commit of the pull request that closed it. An issue
-// that still shows as open right after the merge is judged by the pull request's reference alone.
+// The pull request whose work closed this issue: the one the last close names, else (closed by hand after the merge,
+// as reconcile does) the last merged one that refers to it.
+function closingMerge(host, number, base, prs) {
+  const { kind, closedByPr } = closureDetail(host, number, base, mergeTimes(prs).get(number));
+  const last = lastMerged(prs, number);
+  if (!closedByPr && !last) throw refusal(`no merged pull request into ${base} closes issue #${number}; ${RETRY}`);
+  if (kind !== 'merged') throw refusal(`issue #${number} is closed, but merged work is not confirmed as what closed it (${kind}); ${RETRY}`);
+  if (!closedByPr) return last;
+  const named = prs.find(p => p.number === closedByPr);
+  if (!named) throw refusal(`pull request #${closedByPr} closed issue #${number}, but it is not in the list of merged pull requests into ${base}; ${RETRY}`);
+  return named;
+}
+
+// An issue that still shows as open (right after the merge, or reopened) is judged by the last merged pull request
+// that refers to it, which must be newer than the last reopen: work from before it was found wanting.
+function openMerge(host, number, base, prs) {
+  const pr = lastMerged(prs, number);
+  if (!pr) throw refusal(`no merged pull request into ${base} closes issue #${number}; ${RETRY}`);
+  let reopenedAt;
+  try {
+    reopenedAt = host.issueClosers(number).reopenedAt;
+  } catch (err) {
+    throw refusal(`the reopen history of #${number} could not be read: ${firstLine(err)}; retry in a moment`);
+  }
+  if (reopenedAt && !(Date.parse(pr.mergedAt) > Date.parse(reopenedAt))) {
+    throw refusal(`issue #${number} was reopened after pull request #${pr.number} was merged, or their order cannot be told; merge the new work first (${RETRY})`);
+  }
+  return pr;
+}
+
+// A T1 pass on a task contains the work of that task: the merge commit of the pull request that closed it.
 function requireTaskMerge(host, cwd, number, issue, found) {
   let base;
   let prs;
@@ -185,30 +214,33 @@ function requireTaskMerge(host, cwd, number, issue, found) {
   } catch (err) {
     throw refusal(`the merged pull request that closed #${number} could not be confirmed: ${firstLine(err)}; retry in a moment`);
   }
-  const pr = lastMerged(prs, number);
-  if (!pr) throw refusal(`no merged pull request into ${base} closes issue #${number}; ${RETRY}`);
-  if (issue.state === 'closed') {
-    const { kind } = closureDetail(host, number, base, mergeTimes(prs).get(number));
-    if (kind !== 'merged') throw refusal(`issue #${number} is closed, but merged work is not confirmed as what closed it (${kind}); ${RETRY}`);
-  }
+  const pr = (issue.state === 'closed' ? closingMerge : openMerge)(host, number, base, prs);
   if (!pr.mergeCommit) throw refusal(`the host gives no merge commit of pull request #${pr.number}; ${RETRY}`);
   if (!isAncestor(cwd, pr.mergeCommit, found.sha)) {
     throw refusal(`${found.sha} does not contain ${pr.mergeCommit}, the merge commit of pull request #${pr.number} that closed #${number}; verify that commit or a later one (${RETRY})`);
   }
 }
 
+// A failed read of the host is null; a mistake in the code (for example a host without the method) is not.
+function hostRead(read) {
+  try {
+    return read();
+  } catch (err) {
+    if (err instanceof TypeError || err instanceof ReferenceError) throw err;
+    return null;
+  }
+}
+
 // The merged work of the closed tasks under a story or milestone, as far as the host can tell; nothing otherwise.
 function childMerges(host, issue, number) {
-  try {
-    const issues = host.listIssues();
-    const closed = tasksUnder({ ...issue, number }, childIndex(issues), new Map(issues.map(i => [i.number, i])))
-      .filter(t => t.state === 'closed');
-    if (!closed.length) return [];
-    const prs = host.listMergedPrs(host.defaultBranch());
-    return closed.map(t => ({ task: t.number, pr: lastMerged(prs, t.number) })).filter(m => m.pr && m.pr.mergeCommit);
-  } catch (err) {
-    return [];
-  }
+  const issues = hostRead(() => host.listIssues());
+  if (!issues) return [];
+  const closed = tasksUnder({ ...issue, number }, childIndex(issues), new Map(issues.map(i => [i.number, i])))
+    .filter(t => t.state === 'closed');
+  if (!closed.length) return [];
+  const prs = hostRead(() => host.listMergedPrs(host.defaultBranch()));
+  if (!prs) return [];
+  return closed.map(t => ({ task: t.number, pr: lastMerged(prs, t.number) })).filter(m => m.pr && m.pr.mergeCommit);
 }
 
 // A story or milestone is closed by roll-up and has no pull request of its own: it answers for its closed tasks.
@@ -221,7 +253,8 @@ function requireChildMerges(host, cwd, number, issue, found) {
 }
 
 function requireWork(host, cwd, number, issue, found) {
-  const check = issueType(issue) === 'task' ? requireTaskMerge : requireChildMerges;
+  // Only a story or a milestone answers for its children; anything else, labelled or not, is judged as a task.
+  const check = ['story', 'milestone'].includes(issueType(issue)) ? requireChildMerges : requireTaskMerge;
   check(host, cwd, number, issue, found);
 }
 

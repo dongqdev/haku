@@ -32,9 +32,10 @@ function auditClosure(host, number, base, mergedAt) {
 }
 
 // The audit's answer together with the reason the host gives for the last close (null when it gives none or could
-// not be asked).
+// not be asked), and the number of the pull request when that last close itself shows the merge (else null).
 function closureDetail(host, number, base, mergedAt) {
   let stateReason = null;
+  let closedByPr = null;
   const kind = (() => {
     try {
       const found = host.issueClosers(number);
@@ -44,7 +45,10 @@ function closureDetail(host, number, base, mergedAt) {
       const closedAt = found.closedAt ? Date.parse(found.closedAt) : null;
       // A pull request of another repository that names this issue does not finish this issue's work.
       const here = !by.repo || !found.repo || by.repo.toLowerCase() === found.repo.toLowerCase();
-      if (by.type === 'pr' && by.merged && by.base === base && completed && here) return 'merged';
+      if (by.type === 'pr' && by.merged && by.base === base && completed && here) {
+        closedByPr = by.number || null;
+        return 'merged';
+      }
       // Closed by reconcile (or by hand) AFTER a merged pull request of this repository that names the task, and never
       // reopened since that merge: reconcile closes tasks whose pull request did not close them itself.
       const reopenedAt = found.reopenedAt ? Date.parse(found.reopenedAt) : null;
@@ -62,7 +66,7 @@ function closureDetail(host, number, base, mergedAt) {
       return 'unknown';
     }
   })();
-  return { kind, stateReason };
+  return { kind, stateReason, closedByPr };
 }
 
 // When the latest of these merged pull requests that names each issue was merged.
