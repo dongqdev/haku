@@ -176,3 +176,25 @@ test('build research: any outside fact a choice question rests on needs a source
     /The same check applies to every outside fact a choice question takes as its premise, not only a missing feature \(for example that an API returns a certain field\): the issue records it with a source, or it is checked first or said to be unchecked/
   ]);
 });
+
+test('reviewer stage 1: behaviour changes no acceptance criterion asks for are named and judged, or 없음', () => {
+  guarded('agents/reviewer.md', between('\n3. Stage 1', '\n4. Stage 2'), [
+    /Also give the item `기준에 없는 동작 변경`: name every behaviour change in the diff that no acceptance criterion asks for, even in an in-scope file, and judge whether it affects shared paths \(code that other features or callers use\)/,
+    /When there is none, write "없음" for that item/
+  ]);
+});
+
+test('reviewer report: the behaviour-change item sits inside stage 1, not in a new section', () => {
+  guarded('agents/reviewer.md', between('\n- `## 1단계', '\n- `## 2단계'), [
+    /the out-of-scope changes, the criteria no test covers and the `기준에 없는 동작 변경` item/
+  ]);
+  const sections = read('agents/reviewer.md').match(/^- `## [^`]+`/gm);
+  assert.deepStrictEqual(sections, ['- `## 1단계: 명세 준수`', '- `## 2단계: 코드 품질과 안전`', '- `## 지적 요약`', '- `## 판정`']);
+});
+
+test('worker step 2: a behaviour change outside the criteria is proposed, not implemented', () => {
+  guarded('agents/worker.md', between('\n2. Work only', '\n3. '), [
+    /When a behaviour change that no acceptance criterion asks for seems needed, even in an in-scope file, do not implement it: put it in your report as a proposal \(reason, affected paths\) and ask the orchestrator/,
+    /If you implemented one anyway, say so at the top of your final report/
+  ]);
+});
