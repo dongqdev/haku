@@ -41,3 +41,61 @@ test('plan and sniff: look for a built-in platform feature before designing', ()
     assert.match(t, /researcher/, f);
   }
 });
+
+// A rule is a set of patterns inside one part of a document. holds() throws when the part lacks one; guarded()
+// also proves the check bites: on a copy without any one sentence that carries a pattern it has to throw.
+const holds = (doc, part, patterns) => {
+  const text = part(doc);
+  for (const p of patterns) assert.match(text, p);
+};
+const guarded = (file, part, patterns) => {
+  const doc = read(file);
+  holds(doc, part, patterns);
+  const sentences = part(doc).split(/\n|(?<=\.) (?=[A-Z])/);
+  for (const p of patterns) {
+    const carriers = sentences.filter(s => p.test(s));
+    assert.ok(carriers.length, `${file}: no single sentence carries ${p}`);
+    const copy = carriers.reduce((d, s) => d.split(s).join(''), doc);
+    assert.throws(() => holds(copy, part, patterns), assert.AssertionError, `${file}: the check still passes without ${p}`);
+  }
+};
+const between = (from, to) => doc => (doc.split(from)[1] || '').split(to)[0];
+const loopStep = (n, next) => between(`\n${n}. **`, next);
+
+test('build step 10: a conflicting pull request ends the CI watcher at once and goes back to the worker', () => {
+  guarded('skills/build/SKILL.md', loopStep(10, '\n## '), [
+    /ends at once, without waiting for CI, when the pull request's `mergeStateStatus` is `DIRTY` or `mergeable` is `CONFLICTING`/,
+    /reports "충돌, CI 시작 안 됨"/,
+    /read at the start and on every round; with an event or Monitor watcher, also on each scheduled check/,
+    /have the worker merge the latest default branch into the task branch \(`git fetch origin`, `git merge origin\/<default branch> --no-edit`\), resolve, test and do a normal push, never a forced one \(step 7 applies before it\)/,
+    /When conflicts in code were resolved by hand, the review gate \(step 4\) runs again on the new diff/
+  ]);
+});
+
+test('build step 3: a missing or empty report of a continued worker is judged from the worktree, not asked for again', () => {
+  guarded('skills/build/SKILL.md', loopStep(3, '\n4. **'), [
+    /continued worker has finished or stopped \(its completion notice arrived, or it is no longer running\) and its report did not arrive or is empty, do not ask it for the same report again/,
+    /judge from the worktree's `git log`, `git status`, changed file list \(`git diff --name-only <base>\.\.\.HEAD`\) and `issues\.js verify`/,
+    /write the summary for step 8 yourself from what you read/,
+    /While it is still running, wait/
+  ]);
+});
+
+test('build step 4: the worktree is clean and no leftover process uses it', () => {
+  guarded('skills/build/SKILL.md', loopStep(4, '\n5. **'), [
+    /`git -C <worktree> status --porcelain` prints nothing/,
+    /no other process the worker left behind still uses that worktree/,
+    /A session worker's own session, which runs there until `worker-rm`, is expected and does not count/
+  ]);
+});
+
+test('worker pitfalls: no interactive git, experiments on copies only, no background process left', () => {
+  guarded('agents/worker.md', between('\n## Pitfalls', '\n## '), [
+    /Never run interactive git \(`git checkout -p`, `git add -i`, `git rebase -i` and the like\)/,
+    /Run no git command that opens an editor either: pass `-m` or `--no-edit`, and set `GIT_EDITOR=true` for `--continue`/,
+    /run it again after any merge of the default branch or rebase/,
+    /only on temporary copies/,
+    /never rewrite worktree source with `sed -i` or similar for an experiment/,
+    /Before finishing, confirm that no background process you started is still running/
+  ]);
+});
