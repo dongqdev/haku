@@ -130,3 +130,11 @@ test('issueOwner prefers the assignee and falls back to the owner label', () => 
   assert.strictEqual(issueOwner({ assignees: [], labels: [{ name: 'owner:b' }] }), 'b');
   assert.strictEqual(issueOwner({ labels: [] }), null);
 });
+
+test('a scope path with parentheses reads back from the published Scope line unchanged', () => {
+  const { renderBody } = require('../scripts/lib/publish');
+  const { scopeParts } = require('../scripts/lib/weaken');
+  const scope = ['src/app/(auth)/actions.ts', 'app/(group)/[id]/page.tsx', 'tests/auth/**'];
+  const body = renderBody({ key: 'T1', type: 'task', parent: null, node: { acceptance: ['a'], verify: { kind: 'T0' }, scope } }, new Map());
+  assert.deepStrictEqual(scopeParts(body), { globs: scope, ignored: [] });
+});
