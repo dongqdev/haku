@@ -144,3 +144,35 @@ test('build: a scope that differs from the plan is asked, applied with scope-add
     /scope-check hook .* keeps judging by the start-time copy in `\.haku-issue\.md`.*telling the worker does not change that/
   ]);
 });
+
+const draftRules = between('\n## 2. Draft', '\n## 3. ');
+
+test('plan draft: changed behaviour brings the old tests that assert it into the task', () => {
+  guarded('skills/plan/SKILL.md', draftRules, [
+    /When a task changes existing behaviour, find the existing tests that assert it \(search the tests for the changed paths, function names and strings\)/,
+    /put those files in its `scope` or write "adapt this test to the new behaviour" as an acceptance criterion/,
+    /for example, a task that turns a redirect into a screen also owns the test that expects the redirect/
+  ]);
+});
+
+test('plan draft: an outside field or behaviour an acceptance criterion needs is confirmed first', () => {
+  guarded('skills/plan/SKILL.md', draftRules, [
+    /When an acceptance criterion depends on a specific field or behaviour of an external API or service, confirm it before drafting \(the read-only `researcher`, official documentation or a real response\)/,
+    /record one line in the task body: what was confirmed and the source, with the result/,
+    /If it cannot be confirmed, keep the `\[확인 필요\]` marker on that criterion/
+  ]);
+});
+
+test('plan draft: another instance of an existing kind lists the consumers and decides each', () => {
+  guarded('skills/plan/SKILL.md', draftRules, [
+    /When a task adds another instance of an existing kind \(a data type, a status, a source\), search the repository for the places that consume the existing kind \(screens, reports, commands, APIs\)/,
+    /decide for each one: included \(in a task's scope and acceptance\) or out of scope \(`범위 밖:` in the body\)/,
+    /Show that list with the decisions at the approval screen/
+  ]);
+});
+
+test('build research: any outside fact a choice question rests on needs a source on the issue', () => {
+  guarded('skills/build/SKILL.md', between('\n## Research on the web', '\n## '), [
+    /The same check applies to every outside fact a choice question takes as its premise, not only a missing feature \(for example that an API returns a certain field\): the issue records it with a source, or it is checked first or said to be unchecked/
+  ]);
+});
