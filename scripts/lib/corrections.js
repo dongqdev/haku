@@ -41,6 +41,11 @@ const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*
 // name = value, also inside a longer name (AWS_SECRET_ACCESS_KEY) and with a quoted name (JSON)
 const ASSIGNED = /((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)[A-Za-z0-9_.-]{0,40}["']?[ \t]*(?:=>|[:=])[ \t]*)("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;]{4,})/gi;
 const BASIC = /\b(Authorization[ \t]*:[ \t]*(?:Basic|token)[ \t]+)\S+/gi;
+// environment names like MYSQL_PASS or SMTP_PASSPHRASE, and a lower-case db_pass= or "pass":
+const PASS_UPPER = /(PASS[A-Z0-9_]{0,40}["']?[ \t]*[:=][ \t]*)("[^"\n]+"|'[^'\n]+'|[^\s"',;]+)/g;
+const PASS_LOWER = /((?:_pass|\bpass(?=["'=]))["']?[ \t]*[:=][ \t]*)("[^"\n]+"|'[^'\n]+'|[^\s"',;]+)/gi;
+// the whole rest of the line: a cookie header holds several name=value pairs
+const COOKIE = /\b((?:set-)?cookie["']?[ \t]*:[ \t]*)[^\n]+/gi;
 const OPAQUE = /[A-Za-z0-9+_=-]{32,}/g;
 
 function maskSecrets(text) {
@@ -49,8 +54,11 @@ function maskSecrets(text) {
   if (KEY_END.test(out)) out = out.replace(KEY_END, '[masked: a private key]');
   for (const re of NARROW) out = out.replace(re, '[masked]');
   return out
+    .replace(COOKIE, '$1[masked]')
     .replace(BASIC, '$1[masked]')
     .replace(ASSIGNED, '$1[masked]')
+    .replace(PASS_UPPER, '$1[masked]')
+    .replace(PASS_LOWER, '$1[masked]')
     .replace(OPAQUE, w => (/^[0-9a-fA-F]+$/.test(w) || (/[0-9]/.test(w) && /[a-z]/.test(w) && /[A-Z]/.test(w)) ? '[masked]' : w));
 }
 

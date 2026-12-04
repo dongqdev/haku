@@ -73,8 +73,9 @@ accept-close  Records that the user closed a task on purpose without a merged PR
 verify        Exit 0 = pass, 1 = fail, 2 = review needed (see reasons). The JSON exitCode is the test command's own exit code;
               outputTail shows the end of its output (secrets masked) when it failed. The result is kept per commit in the
               git common directory; a run on a tree with uncommitted or untracked files does not count (evidence: false).
-verify-record A T1 pass needs --sha (7 characters or more) of a commit whose latest stored verification passed, or asked
-              for review (then add --reviewed after reading the diff). Failures, T2 and T3 are recorded without that check.
+verify-record A T1 pass needs --sha (7 characters or more) of a commit on origin's default branch whose latest stored
+              verification passed, or asked for review (then add --reviewed after reading the diff), with the task's
+              Verify-Profile and the default branch (or a commit on it) as base. Failures, T2 and T3 need none of this.
 done-check    Exit 0 only when a worker may be deleted.
 project-names Checks candidate repository names against the account's existing repositories (read-only).
 branch-protection  Reports whether the default branch is protected (protected, unprotected, unavailable = plan limit, unknown)
@@ -221,8 +222,8 @@ function main(argv) {
     case 'verify-record': {
       needIssue(opts);
       recordVerification({
-        // made only after the evidence check passed
-        host: { commentIssue: (n, body) => host().commentIssue(n, body) },
+        // the host is made only when it is needed, after the local evidence checks passed
+        host: { getIssue: n => host().getIssue(n), commentIssue: (n, body) => host().commentIssue(n, body) },
         cwd: opts.cwd || process.cwd(),
         issue: opts.issue,
         kind: opts.kind,

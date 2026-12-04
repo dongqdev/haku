@@ -144,28 +144,43 @@ const { tailOutput } = require('../scripts/lib/output-tail');
 
 const head = repo => sh(repo, 'rev-parse', 'HEAD').trim();
 
-// A committed repository with local identity; `script` is what the profile runs.
+// What a merge does for the check: the commit arrives on the default branch of origin.
+const merged = repo => sh(repo, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+
+// A committed repository with local identity and a bare "origin" holding the base; `script` is what the profile runs.
 function evidenceRepo(script) {
   const repo = fs.realpathSync(makeRepo());
   sh(repo, 'config', 'user.name', 't');
   sh(repo, 'config', 'user.email', 't@t');
+  const origin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'eh-verify-origin-')));
+  sh(origin, 'init', '-q', '--bare', '-b', 'main');
+  sh(repo, 'remote', 'add', 'origin', origin);
+  sh(repo, 'push', '-q', 'origin', 'main');
+  sh(repo, 'remote', 'set-head', 'origin', 'main');
   if (script) write(repo, 'run-tests.js', script);
   write(repo, 'src.js', 'x');
   commit(repo);
   return repo;
 }
 
-function record(cwd, fields) {
+const taskWith = body => () => ({ number: 1, body });
+
+function record(cwd, fields, body = '') {
   const posted = [];
-  const host = { commentIssue: (n, body) => posted.push({ n, body }) };
+  const host = { getIssue: taskWith(body), commentIssue: (n, text) => posted.push({ n, body: text }) };
   const result = recordVerification({ host, cwd, issue: 1, kind: 'T1', status: 'pass', ...fields });
   return { posted, result };
 }
 
-const refused = (cwd, fields, pattern) => {
+// Every refusal posts nothing and says what to run, with --cwd.
+const refused = (cwd, fields, pattern, body = '') => {
   const posted = [];
-  const host = { commentIssue: (n, body) => posted.push(body) };
-  assert.throws(() => recordVerification({ host, cwd, issue: 1, kind: 'T1', status: 'pass', ...fields }), pattern);
+  const host = { getIssue: taskWith(body), commentIssue: (n, text) => posted.push(text) };
+  assert.throws(() => recordVerification({ host, cwd, issue: 1, kind: 'T1', status: 'pass', ...fields }), err => {
+    assert.match(err.message, pattern);
+    assert.match(err.message, /issues\.js verify --profile .*--cwd/);
+    return true;
+  });
   assert.deepStrictEqual(posted, []);
 };
 
@@ -185,6 +200,7 @@ test('a T1 pass is recorded after a passing verification, with the full sha', ()
   const r = run(repo);
   assert.strictEqual(r.sha, head(repo));
   assert.strictEqual(r.evidence, true);
+  merged(repo);
   const { posted } = record(repo, { sha: head(repo) });
   assert.strictEqual(posted.length, 1);
   assert.ok(posted[0].body.includes(`kind=T1 status=pass sha=${head(repo)} -->`));
@@ -199,6 +215,7 @@ test('the evidence is never part of the working tree', () => {
 test('a short sha of at least 7 characters is accepted, a shorter one is not', () => {
   const repo = evidenceRepo();
   run(repo);
+  merged(repo);
   const { posted } = record(repo, { sha: head(repo).slice(0, 7).toUpperCase() });
   assert.ok(posted[0].body.includes(`sha=${head(repo)} -->`));
   refused(repo, { sha: head(repo).slice(0, 6) }, /at least 7/);
@@ -240,6 +257,7 @@ test('ignored files do not spoil the evidence', () => {
   commit(repo);
   write(repo, 'secret.local', 'x');
   assert.strictEqual(run(repo).evidence, true);
+  merged(repo);
   record(repo, { sha: head(repo) });
 });
 
@@ -262,6 +280,7 @@ test('a review result is accepted only with --reviewed', () => {
   commit(repo);
   assert.strictEqual(run(repo).status, 'review');
   refused(repo, { sha: head(repo) }, /--reviewed/);
+  merged(repo);
   assert.strictEqual(record(repo, { sha: head(repo), reviewed: true }).posted.length, 1);
 });
 
@@ -288,6 +307,7 @@ test('every worktree of a clone shares the evidence', () => {
   sh(repo, 'worktree', 'add', '-q', '--detach', dir, 'HEAD');
   assert.strictEqual(run(dir).evidence, true);
   sh(repo, 'worktree', 'remove', dir);
+  merged(repo);
   record(repo, { sha: head(repo) });
 });
 
@@ -312,6 +332,127 @@ test('verify-record on the command line refuses a T1 pass without evidence', () 
   const r = spawnSync(process.execPath, [cli, 'verify-record', '--issue', '1', '--kind', 'T1', '--status', 'pass', '--sha', head(repo), '--reviewed'], { cwd: repo, encoding: 'utf8' });
   assert.strictEqual(r.status, 1);
   assert.match(r.stderr, /issues\.js verify --profile/);
+});
+
+// ---- the evidence must speak about merged code ----
+
+// The task branch is squash-merged on origin; the clone fetches the result. Returns both shas.
+function squashMerge(repo) {
+  const tip = head(repo);
+  sh(repo, 'checkout', '-q', 'main');
+  sh(repo, 'merge', '-q', '--squash', 'task/1-x');
+  sh(repo, 'commit', '-q', '-m', 'squashed');
+  merged(repo);
+  sh(repo, 'fetch', '-q', 'origin');
+  return { tip, mergeSha: head(repo) };
+}
+
+test('a squash-merged task branch tip is refused, the merge commit is accepted', () => {
+  const repo = evidenceRepo();
+  run(repo);
+  const { tip, mergeSha } = squashMerge(repo);
+  refused(repo, { sha: tip }, /not on origin\/main/);
+  assert.strictEqual(run(repo).evidence, true);
+  assert.strictEqual(record(repo, { sha: mergeSha }).posted.length, 1);
+});
+
+test('without origin/HEAD the remote branch of the stored base is used', () => {
+  const repo = evidenceRepo();
+  merged(repo);
+  sh(repo, 'remote', 'set-head', 'origin', '--delete');
+  for (const base of ['main', 'origin/main']) {
+    verify({ profile: 'unit', cwd: repo, base });
+    assert.strictEqual(record(repo, { sha: head(repo) }).posted.length, 1, base);
+  }
+});
+
+test('a default branch that cannot be determined is refused with the way to fix it', () => {
+  const repo = evidenceRepo();
+  run(repo);
+  sh(repo, 'remote', 'remove', 'origin');
+  refused(repo, { sha: head(repo) }, /cannot be determined.*git fetch origin/);
+});
+
+test('the base of the verification may be the default branch or a commit on it', () => {
+  const repo = evidenceRepo();
+  merged(repo);
+  const onMain = sh(repo, 'rev-parse', 'HEAD~1').trim();
+  for (const base of ['main', 'origin/main', onMain, `${head(repo)}~1`]) {
+    verify({ profile: 'unit', cwd: repo, base });
+    assert.strictEqual(record(repo, { sha: head(repo) }).posted.length, 1, base);
+  }
+  sh(repo, 'branch', 'other', 'HEAD');
+  for (const base of ['other', 'HEAD', 'task/1-x']) {
+    verify({ profile: 'unit', cwd: repo, base });
+    refused(repo, { sha: head(repo) }, /used the base/);
+  }
+});
+
+test('a base commit that is not on the default branch is refused', () => {
+  const repo = evidenceRepo();
+  merged(repo);
+  const verified = head(repo);
+  write(repo, 'src.js', 'later');
+  commit(repo);
+  const aside = head(repo);
+  sh(repo, 'checkout', '-q', '--detach', verified);
+  verify({ profile: 'unit', cwd: repo, base: aside });
+  refused(repo, { sha: verified }, /used the base/);
+});
+
+test('the stored profile must be the one the task names', () => {
+  const repo = evidenceRepo();
+  run(repo);
+  merged(repo);
+  const sha = head(repo);
+  const harness = profile => `text\r\n\r\n## Harness\r\nVerify-Kind: T1\r\nVerify-Profile: ${profile}\r\n`;
+  refused(repo, { sha }, /profile "e2e".*"unit"/, harness('e2e'));
+  refused(repo, { sha }, /profile "e2e"/, 'Verify-Profile: e2e');
+  assert.strictEqual(record(repo, { sha }, harness('unit')).posted.length, 1);
+  assert.strictEqual(record(repo, { sha }, 'no profile line').posted.length, 1);
+  // a line copied into the free text never wins over the Harness section
+  assert.strictEqual(record(repo, { sha }, `Verify-Profile: e2e\n\n${harness('unit')}`).posted.length, 1);
+});
+
+test('an issue that cannot be read refuses the pass', () => {
+  const repo = evidenceRepo();
+  run(repo);
+  merged(repo);
+  const host = { getIssue: () => { throw new Error('host unavailable'); }, commentIssue: () => assert.fail('commented') };
+  assert.throws(() => recordVerification({ host, cwd: repo, issue: 1, kind: 'T1', status: 'pass', sha: head(repo) }), /could not be read.*host unavailable.*--cwd/);
+});
+
+test('evidence that cannot be written does not stop the verification', () => {
+  const repo = evidenceRepo();
+  // a file where the folder belongs: not writable on every platform, also for root
+  write(repo, '.git/haku/verify', 'in the way');
+  const r = run(repo);
+  assert.strictEqual(r.status, 'pass');
+  assert.strictEqual(r.testCount, 3);
+  assert.strictEqual(r.evidence, false);
+  assert.match(r.evidenceNote, /could not be written/);
+});
+
+test('a missing or short --sha and a folder without git are refused with the verify command', () => {
+  const nowhere = fs.mkdtempSync(path.join(os.tmpdir(), 'eh-verify-none-'));
+  refused(nowhere, { sha: 'abcdef1234' }, /no git repository/);
+  refused(nowhere, {}, /--sha/);
+  refused(nowhere, { sha: 'abc' }, /at least 7/);
+});
+
+test('PASS variables and cookie headers are masked in the tail', () => {
+  const lines = [
+    `MYSQL_PASS=${'s3cr' + 'et!x'}`,
+    `export SMTP_PASSPHRASE="${'open ' + 'sesame'}"`,
+    `db_pass: ${'low' + 'erpw'}`,
+    `Cookie: sid=${'abc' + '123'}; theme=${'dar' + 'kk'}`,
+    `< Set-Cookie: session=${'zzz' + '999'}; HttpOnly`,
+    'bypass the cache, then pass 3 of 3'
+  ];
+  const tail = tailOutput(lines.join('\n'));
+  for (const s of ['s3cret!x', 'sesame', 'lowerpw', 'abc123', 'darkk', 'zzz999']) assert.ok(!tail.includes(s), s);
+  assert.match(tail, /MYSQL_PASS=\[masked\]/);
+  assert.match(tail, /bypass the cache, then pass 3 of 3/);
 });
 
 // ---- why a command failed ----
