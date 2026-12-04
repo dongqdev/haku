@@ -74,7 +74,16 @@ Remove the entry from `.claude/settings.local.json`. To drop the data, delete `s
 
 A `SubagentStop` hook for the `worker` agent. When a worker ends its report with no pull request (address, "PR",
 "pull request"), no summary, no question and no "blocked" notice, the hook exits 2 with a reason on stderr, which
-makes the worker keep going once. This is the first haku hook that can block. Guards, in this order:
+makes the worker keep going once. This is the first haku hook that can block.
+
+A handoff because pushing was blocked is a normal end without a pull request: a report passes when it says the push
+was blocked (or denied, refused, rejected; "push" and that word close together in one sentence), gives the commit hash
+and names a `.md` file as the PR body (shortly after "body" or "본문"). A completion report that only mentions a push,
+a code block or some `.md` file does not count. The reason text tells a worker that was sent back the same: do not work
+around the block; state that pushing was blocked and give the commit hash and the PR body file path. Whether the
+orchestrator may publish for the worker depends on the block message; see step 3 of the `build` skill.
+
+Guards, in this order:
 
 - `stop_hook_active` true (the worker is already continuing because of a stop hook): pass.
 - The official hooks docs do not say whether `SubagentStop` input carries `stop_hook_active`, so the hook does not
@@ -110,6 +119,7 @@ only in passing passes; it is a safety net for an empty "done." report, not a qu
 ### 요약 (한국어)
 
 `worker` 에이전트가 PR도 요약도 질문도 막힘 알림도 없이 끝내면 한 번만 계속하게 막는 SubagentStop 훅입니다(종료 코드 2).
+푸시가 막혀서 넘기는 보고(한 문장 안에서 가까이 쓴 "푸시"와 "막혔/차단/거부", 커밋 해시, "본문" 뒤에 적은 `.md` 파일)는 PR이 없어도 정상 종료로 통과하며, 되돌려 보낼 때의 안내 문구도 이 경우를 설명합니다(우회하지 말 것).
 `stop_hook_active`를 가장 먼저 확인해 재진입 시 통과하고(SubagentStop 입력에 이 값이 있는지 공식 문서에 없어 자체 마커 파일로 에이전트당 한 번만 막음), 워커가 아니거나 판정할 수 없거나 오류가 나면 통과합니다.
 연속 8회 차단 뒤에는 무시되므로 보증이 아니라 보조이며 최종 검증은 오케스트레이터가 합니다. 기본은 꺼짐이며 위 예시를 `settings.local.json`에 직접 넣어야 켜집니다.
 
