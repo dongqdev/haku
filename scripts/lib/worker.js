@@ -4,7 +4,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { slugify, stripPrefix, issueType, labelNames, BASE_LABEL } = require('./model');
+const { slugify, stripPrefix, issueType, labelNames, dependsOn, stripNonClaims, BASE_LABEL } = require('./model');
+const { harnessSection } = require('./worker-mode');
 const { scopeOf } = require('./weaken');
 
 const DEFAULT_MAX_WORKERS = 2;
@@ -53,6 +54,34 @@ function assertTaskIssue(host, issue) {
   if (issueType(found) !== 'task') throw new Error(`issue #${issue} is not a task (type: ${issueType(found) || 'none'})`);
   if (found.state !== 'open') throw new Error(`issue #${issue} is not open`);
   return found;
+}
+
+// A task must not start while an issue on its "Depends-On:" line is open: its branch would be cut from a base that
+// lacks that work. The line is read from the Harness section (the whole body of a hand-written issue without one),
+// with the same parser `status` uses. A dependency that cannot be read is a refusal too, never a pass.
+function assertDependenciesClosed(host, task, issue) {
+  const body = String(task.body || '');
+  const section = harnessSection(stripNonClaims(body));
+  const open = [];
+  const unreadable = [];
+  for (const n of new Set(dependsOn({ body: section === null ? body : section }))) {
+    let state = null;
+    let why = 'no state in the answer';
+    try {
+      const found = host.getIssue(n);
+      if (found) state = found.state;
+      else why = 'not found';
+    } catch (err) {
+      why = String(err.message).split('\n')[0];
+    }
+    if (state === 'open') open.push(`#${n}`);
+    // "merged" is how gh answers when the number is a merged pull request: that work is in
+    else if (state !== 'closed' && state !== 'merged') unreadable.push(`#${n} (${state ? `unknown state "${state}"` : why})`);
+  }
+  const reasons = [];
+  if (open.length) reasons.push(`it depends on open issue(s) ${open.join(', ')} (Depends-On); finish and close them first`);
+  if (unreadable.length) reasons.push(`its dependency could not be read: ${unreadable.join(', ')}`);
+  if (reasons.length) throw new Error(`refusing to start a worker for #${issue}; ${reasons.join('; ')}`);
 }
 
 // Adds facts to a worker's record (for example the session it runs in).
@@ -134,10 +163,15 @@ function unlinkDependencies(dir, names) {
 
 function startWorker({ cwd, issue, title, base, home, host, maxWorkers = DEFAULT_MAX_WORKERS, linkFromMain = [] }) {
   const found = host ? assertTaskIssue(host, issue) : null;
+  if (found) assertDependenciesClosed(host, found, issue);
   const existing = listWorkers(cwd);
   if (existing.some(w => w.issue === issue)) throw new Error(`worker for #${issue} already exists`);
   if (existing.length >= maxWorkers) {
-    throw new Error(`worker limit reached (${existing.length}/${maxWorkers}); finish or remove one first`);
+    const held = existing.map(w => `#${w.issue}`).join(', ');
+    throw new Error(`worker limit reached (${existing.length}/${maxWorkers}, held by ${held}); finish or remove one first. `
+      + 'One may be a stale worker whose pull request is already merged but which was never removed: check with '
+      + '`issues.js worker-list`, `issues.js pr-state --issue N` for each listed worker (state "merged"), '
+      + 'and `issues.js reconcile` (dry-run: merged work whose issue is still open)');
   }
   const repoName = path.basename(git(cwd, ['rev-parse', '--show-toplevel'])).slice(0, 12);
   const branch = `task/${issue}-${slugify(stripPrefix(title))}`;

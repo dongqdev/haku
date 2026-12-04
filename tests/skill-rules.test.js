@@ -123,3 +123,13 @@ test('build step 3: the orchestrator takes over a blocked push only through the 
     /Never use this to get around a rule that forbids you, the orchestrator, from pushing: if such a rule applies or your own push is blocked, do not work around it; tell the user with a choice question/
   ]);
 });
+
+test('build step 1: a worker left behind after its merge is found and only removed with approval', () => {
+  guarded('skills/build/SKILL.md', loopStep(1, '\n2. **'), [
+    /`worker-start` and `worker-launch` refuse a task while an issue on its `Depends-On:` line is open or cannot be read/,
+    /before the first worker of a run, compare `issues\.js worker-list` with `issues\.js pr-state --issue N` for each listed worker and with the `issues\.js reconcile` dry-run \(merged work whose issue is still open\)/,
+    /show it to the user with a choice question \(leave it \/ clean it up through step 8 \/ confirm closing its issue/,
+    /Never remove a worker or close its issue without that approval/,
+    /say so instead of calling a worker stale/
+  ]);
+});
