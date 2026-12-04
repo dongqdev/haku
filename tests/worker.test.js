@@ -178,3 +178,91 @@ test('the worker record keeps Scope paths with parentheses', () => {
   const w = startWorker({ cwd: repo, issue: 8, title: 'Route groups', base: 'main', home, host });
   assert.deepStrictEqual(w.scope, ['src/app/(auth)/actions.ts', 'app/(shop)/**']);
 });
+
+// A repo with a package.json (and optionally a node_modules in the main checkout), node_modules git-ignored.
+function setupNode(pkg, { installed = true } = {}) {
+  const { repo, home } = setup();
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n');
+  if (pkg !== null) fs.writeFileSync(path.join(repo, 'package.json'), typeof pkg === 'string' ? pkg : JSON.stringify(pkg));
+  sh(repo, 'add', '-A');
+  sh(repo, 'commit', '-q', '-m', 'node');
+  if (installed) {
+    fs.mkdirSync(path.join(repo, 'node_modules', 'dep', 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'node_modules', 'dep', 'lib', 'index.js'), 'module.exports = 1;\n');
+  }
+  return { repo, home };
+}
+
+test('start warns, with the config line and the install remedy, when the new worktree lacks the dependencies', () => {
+  for (const key of ['dependencies', 'devDependencies']) {
+    const { repo, home } = setupNode({ [key]: { dep: '*' } });
+    const w = startWorker({ cwd: repo, issue: 11, title: 'warn', base: 'main', home });
+    assert.strictEqual(w.warnings.length, 1, key);
+    assert.match(w.warnings[0], /node_modules/);
+    assert.ok(w.warnings[0].includes('"linkFromMain": ["node_modules"]'), w.warnings[0]);
+    assert.ok(w.warnings[0].includes('.haku/config.json'));
+    assert.match(w.warnings[0], /install/i);
+    // the warning is part of the result only, not of the stored record
+    assert.strictEqual(listWorkers(repo)[0].warnings, undefined);
+  }
+});
+
+test('the suggested linkFromMain line keeps the folders already configured', () => {
+  const { repo, home } = setupNode({ dependencies: { dep: '*' } });
+  fs.mkdirSync(path.join(repo, 'vendor'));
+  const w = startWorker({ cwd: repo, issue: 12, title: 'keep', base: 'main', home, linkFromMain: ['vendor'] });
+  assert.ok(w.warnings[0].includes('"linkFromMain": ["vendor", "node_modules"]'), w.warnings[0]);
+});
+
+test('no dependency warning when linking provided node_modules, nothing is declared, or nothing is installed', () => {
+  const cases = [
+    ['linked', { dependencies: { dep: '*' } }, {}, ['node_modules']],
+    ['no package.json', null, {}, []],
+    ['no dependencies', { name: 'x' }, {}, []],
+    ['empty dependencies', { dependencies: {}, devDependencies: {} }, {}, []],
+    ['unreadable package.json', '{ not json', {}, []],
+    ['package.json is null', 'null', {}, []],
+    ['string-valued dependencies', { dependencies: 'dep' }, {}, []],
+    ['array-valued dependencies', { devDependencies: ['dep'] }, {}, []],
+    ['main checkout not installed', { dependencies: { dep: '*' } }, { installed: false }, []]
+  ];
+  for (const [name, pkg, opts, link] of cases) {
+    const { repo, home } = setupNode(pkg, opts);
+    const w = startWorker({ cwd: repo, issue: 13, title: 'quiet', base: 'main', home, linkFromMain: link });
+    assert.strictEqual(w.warnings, undefined, name);
+  }
+});
+
+test('when linkFromMain names node_modules but linking did not provide it, only installing is advised', t => {
+  const { repo, home } = setupNode({ dependencies: { dep: '*' } }, { installed: false });
+  // a main node_modules that is a link to a folder outside the repository is never linked into a worktree
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'eh-worker-outside-'));
+  try {
+    fs.symlinkSync(outside, path.join(repo, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (e) {
+    t.skip(`cannot create a directory link: ${e.message}`);
+    return;
+  }
+  const w = startWorker({ cwd: repo, issue: 16, title: 'unlinked', base: 'main', home, linkFromMain: ['node_modules'] });
+  assert.strictEqual(w.linked, undefined);
+  assert.strictEqual(w.warnings.length, 1);
+  assert.match(w.warnings[0], /"linkFromMain" names node_modules but it could not be linked: install the dependencies in the worktree/);
+  assert.ok(!w.warnings[0].includes('.haku/config.json'));
+});
+
+test('worker-rm removes only the dependency link: the target and its content survive, also when abandoning', () => {
+  const { repo, home } = setupNode({ dependencies: { dep: '*' } });
+  const target = path.join(repo, 'node_modules', 'dep', 'lib', 'index.js');
+  for (const [issueNumber, abandon] of [[14, false], [15, true]]) {
+    // linkDependencies makes a junction on Windows and a directory symlink elsewhere
+    const w = startWorker({ cwd: repo, issue: issueNumber, title: 'rm', base: 'main', home, linkFromMain: ['node_modules'] });
+    const link = path.join(w.path, 'node_modules');
+    assert.ok(fs.lstatSync(link).isSymbolicLink());
+    assert.strictEqual(fs.realpathSync(link), fs.realpathSync(path.join(repo, 'node_modules')));
+    const gate = abandon ? null : { ok: true, prHead: sh(repo, 'rev-parse', w.branch) };
+    removeWorker({ cwd: repo, issue: issueNumber, gate, abandon, discard: abandon });
+    assert.ok(!fs.existsSync(w.path));
+    assert.ok(!fs.lstatSync(path.join(repo, 'node_modules')).isSymbolicLink());
+    assert.strictEqual(fs.readFileSync(target, 'utf8'), 'module.exports = 1;\n');
+  }
+});
