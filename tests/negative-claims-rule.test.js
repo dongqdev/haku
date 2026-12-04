@@ -49,10 +49,24 @@ const CLAIMS = [
   'The SDK does not support retries.',
   'The library has no timeout option.',
   'The API cannot filter by date.',
-  'GitHub API에서 이 값은 제공하지 않는다'
+  'GitHub API에서 이 값은 제공하지 않는다',
+  'API에 해당 기능이 없어서 직접 만든다',
+  '그 서비스에는 웹훅이 없어요',
+  'There is no file upload endpoint.'
 ];
 
 const ORDINARY = [
+  '토큰이 없어도 API는 200을 반환한다',
+  '토큰이 없으면 API는 401을 반환한다',
+  'API 응답에서 이 필드는 없어진다',
+  '개편 뒤에는 이 API가 없어질 예정이다',
+  '응답에서 이 API 필드는 없어야 한다',
+  '값이 없다면 API 기본값을 쓴다',
+  'docs/ 폴더에는 아직 설계 문서가 없다',
+  'docs/에는 API 문서가 없다',
+  '저장소에 서비스 설명 문서 파일이 없음',
+  'There is no test for the API client yet.',
+  'There are no tests for the SDK wrapper.',
   '변경 없다.',
   '의존성이 없다',
   'API 변경 없음',

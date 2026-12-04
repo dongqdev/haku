@@ -2,7 +2,7 @@
 
 const { BASE_LABEL, typeLabel, kindLabel, WORK_KINDS, withPrefix, stripPrefix } = require('./model');
 const { WORKER_MODES } = require('./config');
-const { matcher } = require('./weaken');
+const { matcher, tidy } = require('./weaken');
 const { reasonProblem, hasHarnessLine, isOneLine } = require('./worker-mode');
 const { negativeClaimWarnings } = require('./negative-claims');
 const { UNRESOLVED_MARKERS, findMarker } = require('./markers');
@@ -185,7 +185,9 @@ function ignoredPathFindings(draft, isIgnored, files) {
   const warnings = [];
   if (!isIgnored) return { errors, warnings };
   const tree = Array.isArray(files) ? files : [];
-  const clean = raw => String(raw).trim().replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
+  // The same tidying as the scope matcher (quotes, backticks, leading "./" or "/"); its "folder/**" for a trailing
+  // slash is turned back into "folder/".
+  const clean = raw => (tidy(raw) || '').replace(/\/\*\*$/, '/');
   const onBranch = p => tree.some(f => f === p || f.startsWith(p.endsWith('/') ? p : `${p}/`));
   const left = p => Boolean(p) && !onBranch(p) && isIgnored(p) === true;
   for (const m of (draft && draft.milestones) || []) {

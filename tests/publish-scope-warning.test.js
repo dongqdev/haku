@@ -113,6 +113,15 @@ test('an ignored scope entry or wildcard prefix warns; tracked and not-ignored p
   assert.deepStrictEqual(good.warnings, []);
 });
 
+test('backticks and quotes around an entry are stripped before the ignore check, as the matcher does', t => {
+  const { dir } = repo(t);
+  const d = draft([['`public/**`', "'x.log'", '"-out/"', '`src/a.js`']]);
+  const r = publish(null, d, { isIgnored: ignoreChecker(dir) });
+  assert.strictEqual(ignored(r.warnings).length, 3);
+  d.milestones[0].tasks[0].newFiles = ['`public/new.html`'];
+  assert.strictEqual(publish(null, d, { isIgnored: ignoreChecker(dir) }).ok, false);
+});
+
 test('an ignored path in newFiles is an error, in the dry run and with apply', t => {
   const { dir } = repo(t);
   const isIgnored = ignoreChecker(dir);
