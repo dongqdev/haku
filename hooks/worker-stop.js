@@ -24,9 +24,16 @@ const isWorker = type => typeof type === 'string' && /^(?:haku:)?worker$/.test(t
 // holds a summary heading is fine. Only a report with none of these is sent back.
 const HAS_RESULT = /\/pull\/\d+|\/-\/merge_requests\/\d+|\bpull request\b|\bPR\b|풀 ?리퀘스트|요약|summary|blocked|막혔|차단|질문|\?/i;
 
-// The handoff of a worker whose push was blocked: it names the push, the block, a commit hash and the body file. All
-// four are needed, so a bare mention of any one of them lets nothing through here.
-const HANDOFF = [/push|푸시/i, /block|denied|refused|rejected|막|차단|거부/i, /\b(?=[a-f]{0,39}\d)[0-9a-f]{7,40}\b/i, /[^\s]\.md\b/i];
+// The handoff of a worker whose push was blocked: it says the push was blocked (both words close together in one
+// sentence), gives a commit hash and names a .md file as the PR body. All three are needed. The gaps are bounded.
+const PUSH = String.raw`(?:\bpush(?:es|ed|ing)?\b|푸시)`;
+const STOPPED = String.raw`(?:\b(?:blocked|denied|refused|rejected)\b|막혔|막혀|막힘|차단|거부)`;
+const NEAR = String.raw`[^.;!?\n]{0,30}?`;
+const HANDOFF = [
+  new RegExp(`${PUSH}${NEAR}${STOPPED}|${STOPPED}${NEAR}${PUSH}`, 'i'),
+  /\b(?=[a-f]{0,39}\d)[0-9a-f]{7,40}\b/i,
+  /(?:\bbody|본문)[\s\S]{0,80}?(?<=\S)\.md\b/i
+];
 const isHandoff = msg => HANDOFF.every(p => p.test(msg));
 
 function decide(input) {
