@@ -580,3 +580,15 @@ test('a stop that timed out is a failure even when the session is not in the lis
   const sameButUpper = stopOnly({ id: 'abc123', claudeBin: 'claude', spawn: (b, a) => (a[0] === 'agents' ? { status: 0, stdout: JSON.stringify([{ id: 'ABC123' }]) } : { status: 1, stdout: '', stderr: 'cannot stop' }) });
   assert.strictEqual(sameButUpper.stopped, false, 'ABC123 is the same session as abc123');
 });
+
+test('a launch is refused while a dependency is open: no worktree, branch, record or session', () => {
+  const { repo, home } = repoWithOrigin();
+  const found = issue({ body: `${issueBody}\n\n## Harness\nDepends-On: #3\n` });
+  const dependency = { number: 3, state: 'open' };
+  const calls = [];
+  assert.throws(() => launchWorker({ host: { getIssue: n => (n === 3 ? dependency : found) }, cwd: repo, issue: 12, orchestrator: 'o', base: 'main', home, pluginRoot, spawn: okSpawn(calls), claudeBin: 'claude' }), /depends on open issue\(s\) #3/);
+  assert.strictEqual(calls.length, 0, 'no session was started');
+  assert.strictEqual(listWorkers(repo).length, 0);
+  assert.strictEqual(sh(repo, 'branch', '--list', 'task/12-*'), '');
+  assert.strictEqual(sh(repo, 'worktree', 'list').split('\n').length, 1);
+});

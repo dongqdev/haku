@@ -266,3 +266,114 @@ test('worker-rm removes only the dependency link: the target and its content sur
     assert.strictEqual(fs.readFileSync(target, 'utf8'), 'module.exports = 1;\n');
   }
 });
+
+// ---- dependencies and the worker limit
+const task = (number, body = '', state = 'open') => ({ ...issue(number, 'task', state), title: `Task ${number}`, body });
+const harness = deps => `Intro\n\n## Harness\nParent: #1\nScope: src/**\nDepends-On: ${deps}\nDraft-Id: t`;
+
+// A refusal must leave nothing behind: no record, no branch, no worktree, nothing under the worker root.
+function untouched(repo, home) {
+  assert.deepStrictEqual(listWorkers(repo), []);
+  assert.strictEqual(sh(repo, 'branch', '--list', 'task/*'), '');
+  assert.strictEqual(sh(repo, 'worktree', 'list').split('\n').length, 1);
+  assert.ok(!fs.existsSync(path.join(home, 'w')), 'nothing was created under the worker root');
+}
+
+test('start refuses a task whose dependency is still open, names every open one and creates nothing', () => {
+  const { repo, home } = setup();
+  const host = fakeHost([task(10, harness('#3, #4, #5')), task(3), task(4, '', 'closed'), task(5)]);
+  assert.throws(() => startWorker({ cwd: repo, issue: 10, title: 'x', base: 'main', home, host }), err => {
+    assert.match(err.message, /refusing to start a worker for #10; it depends on open issue\(s\) #3, #5 \(Depends-On\)/);
+    assert.doesNotMatch(err.message, /#4/);
+    return true;
+  });
+  untouched(repo, home);
+});
+
+test('start refuses when a dependency or the task itself cannot be read, and says why', () => {
+  const { repo, home } = setup();
+  const host = fakeHost([task(10, harness('#3, #404')), task(3)]);
+  assert.throws(() => startWorker({ cwd: repo, issue: 10, title: 'x', base: 'main', home, host }),
+    /open issue\(s\) #3 .*its dependency could not be read: #404 \(Could not resolve to an issue\)$/);
+  assert.throws(() => startWorker({ cwd: repo, issue: 11, title: 'x', base: 'main', home, host }), /issue #11 not found or not readable: Could not resolve to an issue/);
+  const stateless = fakeHost([task(12, harness('#13')), { number: 13 }]);
+  assert.throws(() => startWorker({ cwd: repo, issue: 12, title: 'x', base: 'main', home, host: stateless }), /could not be read: #13 \(no state in the answer\)/);
+  untouched(repo, home);
+});
+
+test('start allows a task whose dependencies are all closed, or that names none', () => {
+  const { repo, home } = setup();
+  const host = fakeHost([
+    task(10, harness('#3, #4').replace(/\n/g, '\r\n')), task(3, '', 'closed'), task(4, '', 'closed'),
+    task(11, '## Harness\nParent: #1\nDraft-Id: t')
+  ]);
+  assert.strictEqual(startWorker({ cwd: repo, issue: 10, title: 'a', base: 'main', home, host }).issue, 10);
+  assert.strictEqual(startWorker({ cwd: repo, issue: 11, title: 'b', base: 'main', home, host }).issue, 11);
+});
+
+test('the Depends-On line is read from the Harness section, or from a hand-written issue without one', () => {
+  const { repo, home } = setup();
+  const quoted = 'Depends-On: #3\n\n```\n## Harness\nDepends-On: #3\n```\n> Depends-On: #3\n\n## Harness\nDraft-Id: t';
+  const host = fakeHost([task(3), task(10, quoted), task(11, 'do this\n\nDepends-On: #3'),
+    task(12, 'a stray <!-- in the text\n\n## Harness\nDepends-On: #3')]);
+  for (const n of [11, 12]) {
+    assert.throws(() => startWorker({ cwd: repo, issue: n, title: 'x', base: 'main', home, host }), /depends on open issue\(s\) #3/);
+  }
+  untouched(repo, home);
+  assert.strictEqual(startWorker({ cwd: repo, issue: 10, title: 'ok', base: 'main', home, host }).issue, 10);
+});
+
+test('the worker limit message points at a stale worker and the commands that find it', () => {
+  const { repo, home } = setup();
+  startWorker({ cwd: repo, issue: 1, title: 'a', base: 'main', home });
+  startWorker({ cwd: repo, issue: 2, title: 'b', base: 'main', home });
+  assert.throws(() => startWorker({ cwd: repo, issue: 3, title: 'c', base: 'main', home }), err => {
+    assert.match(err.message, /worker limit reached \(2\/2, held by #1, #2\); finish or remove one first/);
+    assert.match(err.message, /stale worker whose pull request is already merged/);
+    for (const command of ['`issues.js worker-list`', '`issues.js pr-state --issue N`', '`issues.js reconcile` (dry-run']) {
+      assert.ok(err.message.includes(command), command);
+    }
+    return true;
+  });
+});
+
+// The real command line, with gh replaced inside the child process (a preload script), so no gh or shell is needed.
+function runCli(args, issues, home) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eh-worker-gh-'));
+  const preload = path.join(dir, 'fake-gh.js');
+  fs.writeFileSync(preload, [
+    "const cp = require('child_process');",
+    'const real = cp.execFileSync;',
+    `const issues = ${JSON.stringify(issues)};`,
+    'cp.execFileSync = (bin, argv, options) => {',
+    "  if (bin !== 'gh') return real(bin, argv, options);",
+    "  const found = argv[0] === 'issue' && argv[1] === 'view' && issues.find(i => String(i.number) === argv[2]);",
+    "  if (!found) throw new Error('Could not resolve to an issue');",
+    '  return JSON.stringify(found);',
+    '};'
+  ].join('\n'));
+  const cli = path.join(__dirname, '..', 'scripts', 'issues.js');
+  return spawnSync(process.execPath, ['-r', preload, cli, ...args], {
+    encoding: 'utf8', env: { ...process.env, HAKU_HOME: home, HAKU_CLAUDE_BIN: path.join(dir, 'no-claude') }
+  });
+}
+
+test('worker-start and worker-launch on the command line refuse an open or unreadable dependency without side effects', () => {
+  const { repo, home } = setup();
+  const issues = [task(10, harness('#3')), task(3), task(11, harness('#404'))];
+  const commands = n => [
+    ['worker-start', '--issue', n, '--title', 'x', '--base', 'main', '--cwd', repo],
+    ['worker-launch', '--issue', n, '--orchestrator', 'o', '--base', 'main', '--cwd', repo]
+  ];
+  for (const [number, reason] of [['10', /depends on open issue\(s\) #3/], ['11', /dependency could not be read: #404 \(Could not resolve/], ['99', /Could not resolve to an issue/]]) {
+    for (const args of commands(number)) {
+      const r = runCli(args, issues, home);
+      assert.strictEqual(r.status, 1, args.join(' ') + r.stdout);
+      assert.match(r.stderr, reason, args.join(' '));
+      untouched(repo, home);
+    }
+  }
+  const ok = runCli(commands('10')[0], [task(10, harness('#3')), task(3, '', 'closed')], home);
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  assert.strictEqual(JSON.parse(ok.stdout).issue, 10);
+});

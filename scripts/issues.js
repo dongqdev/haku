@@ -69,6 +69,8 @@ publish       Dry-run by default; --apply creates the story/milestone/task issue
 reconcile     Dry-run by default; --apply closes merged-but-open tasks and rolls up. --only N,M closes just those (a number
               that is not in the plan is not closed and the reason is printed); --except N,M leaves those open. The guards still apply.
               A parent whose closed task has no merged pull request (open PR only, closed PR only, closed by hand, or not checkable) is held back.
+worker-start  Refuses, before creating anything, a task whose Depends-On line names an issue that is open or cannot be read
+              (worker-launch does the same).
 accept-close  Records that the user closed a task on purpose without a merged PR, so its parent may roll up.
 verify        Exit 0 = pass, 1 = fail, 2 = review needed (see reasons). The JSON exitCode is the test command's own exit code;
               outputTail shows the end of its output (secrets masked) when it failed. The result is kept per commit in the
