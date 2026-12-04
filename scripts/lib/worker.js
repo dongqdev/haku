@@ -364,4 +364,4 @@ function removeWorker({ cwd, issue, gate, abandon = false, discard = false, dele
   return { ...record, remoteBranchDeleted, remoteBranchKept, discarded, ignoredFilesDeleted: ignored.slice(0, 20), session };
 }
 
-module.exports = { startWorker, removeWorker, listWorkers, updateRecord, recordDir, workerRoot, deleteRemoteBranch, remoteBranchTip, DEFAULT_MAX_WORKERS };
+module.exports = { assertTaskIssue, startWorker, removeWorker, listWorkers, updateRecord, recordDir, workerRoot, deleteRemoteBranch, remoteBranchTip, DEFAULT_MAX_WORKERS };

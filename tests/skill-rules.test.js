@@ -133,3 +133,13 @@ test('build step 1: a worker left behind after its merge is found and only remov
     /say so instead of calling a worker stale/
   ]);
 });
+
+test('build: a scope that differs from the plan is asked, applied with scope-add and never grows silently', () => {
+  guarded('skills/build/SKILL.md', d => d.slice(d.indexOf('**Scope differs from the plan:**'), d.indexOf('4. **Verify by tier**')), [
+    /ask the user with a choice question: apply .* \/ allow only in this worker's instructions .* \/ hold/,
+    /Apply an approved change only with `issues\.js scope-add /,
+    /already delegated this progress to you, do not ask: tell them and go on/,
+    /A delegation never lets the scope grow silently/,
+    /its record keeps the old scope/
+  ]);
+});
