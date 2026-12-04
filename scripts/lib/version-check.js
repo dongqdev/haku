@@ -47,4 +47,23 @@ function targetVersion({ changedFiles, baseVersion, version }) {
   return `${major}.${minor}.${patch + 1}`;
 }
 
-module.exports = { needsBump, compareVersions, manifestProblems, bumpProblems, targetVersion };
+// One line for a bump run that left the version alone: why, and what to do next. changedFiles are the
+// committed changes against the base, uncommittedFiles the staged, unstaged and untracked ones.
+function notRaisedReason({ changedFiles, uncommittedFiles, base, baseVersion, version }) {
+  if (!SEMVER.test(String(version)) || !SEMVER.test(String(baseVersion))) {
+    return `a version is not x.y.z; next: fix it in the manifests, then run check-version.js ${base}`;
+  }
+  const cmp = compareVersions(version, baseVersion);
+  if (cmp > 0) {
+    return `the version already beats the base; next: commit the two manifests if they are not committed yet, then run check-version.js ${base}`;
+  }
+  const onlyUncommitted = !changedFiles.length && uncommittedFiles.length;
+  const why = onlyUncommitted
+    ? 'there are only uncommitted changes and no shipped file is among them'
+    : 'no shipped files changed against the base (committed or uncommitted)';
+  if (cmp < 0) return `${why}, but the version is lower than the base's; next: merge ${base} into this branch and run this again`;
+  const next = onlyUncommitted ? 'commit them, no bump is needed' : 'nothing to do, run this again after changing a shipped file';
+  return `${why}; next: ${next}`;
+}
+
+module.exports = { needsBump, compareVersions, manifestProblems, bumpProblems, targetVersion, notRaisedReason };

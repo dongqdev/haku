@@ -2,18 +2,28 @@
 'use strict';
 
 // Usage: bump-version.js [base-ref]   (default origin/main; run in a checkout that has <base-ref>)
-// Sets plugin.json and marketplace.json to the base's patch + 1 when shipped files changed and the
-// version does not already beat the base. Safe to run again after a rebase: it never lowers or double-bumps.
+// Sets plugin.json and marketplace.json to the base's patch + 1 when shipped files changed (committed,
+// staged, unstaged or untracked and not ignored) and the version does not already beat the base. When it
+// does not raise the version it says why and what to do next, on the same single line.
+// Safe to run again after a rebase: it never lowers or double-bumps.
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { targetVersion } = require('./lib/version-check');
+const { targetVersion, notRaisedReason } = require('./lib/version-check');
 
 const git = (...args) => {
   const r = spawnSync('git', args, { encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr.trim()}`);
   return r.stdout;
 };
+
+// NUL-separated names relative to the repository root, so that a subdirectory or a non-ASCII name changes nothing.
+const names = (...args) => git('-c', 'diff.relative=false', ...args).split('\0').filter(Boolean);
+const uncommitted = () => [
+  ...names('diff', '--name-only', '--no-renames', '-z', '--cached'),
+  ...names('diff', '--name-only', '--no-renames', '-z'),
+  ...names('ls-files', '--others', '--exclude-standard', '--full-name', '-z', '--', ':/')
+];
 
 // Replace only the version value so the files keep their formatting.
 const setVersion = (file, name, version) => {
@@ -34,10 +44,14 @@ function main(base = 'origin/main') {
   const plugin = JSON.parse(fs.readFileSync(pluginFile, 'utf8'));
   const baseVersion = JSON.parse(git('show', `${base}:.claude-plugin/plugin.json`)).version;
   const changedFiles = git('diff', '--name-only', '--no-renames', `${base}...HEAD`).split('\n').filter(Boolean);
-  const version = targetVersion({ changedFiles, baseVersion, version: plugin.version });
+  const uncommittedFiles = uncommitted();
+  const version = targetVersion({ changedFiles: [...changedFiles, ...uncommittedFiles], baseVersion, version: plugin.version });
   setVersion(pluginFile, plugin.name, version);
   setVersion(marketFile, plugin.name, version);
-  console.log(`[version] ${baseVersion} (base) -> ${version}`);
+  const note = version === plugin.version
+    ? `: not raised, ${notRaisedReason({ changedFiles, uncommittedFiles, base, baseVersion, version })}`
+    : '';
+  console.log(`[version] ${baseVersion} (base) -> ${version}${note}`);
   return 0;
 }
 
