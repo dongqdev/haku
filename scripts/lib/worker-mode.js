@@ -91,4 +91,4 @@ function launchGate(issue, config, userApproved) {
 
 const isOneLine = text => typeof text === 'string' && !NOT_ONE_LINE.test(text);
 
-module.exports = { taskWorkerMode, effectiveWorkerMode, launchGate, reasonProblem, hasHarnessLine, isOneLine, MAX_REASON };
+module.exports = { harnessSection, visibleText, taskWorkerMode, effectiveWorkerMode, launchGate, reasonProblem, hasHarnessLine, isOneLine, MAX_REASON };

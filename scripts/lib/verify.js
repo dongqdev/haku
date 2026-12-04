@@ -3,6 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { startEvidence } = require('./evidence');
+const { tailOutput } = require('./output-tail');
 
 const CONFIG_PATH = '.haku/verify.json';
 const DEFAULT_TEST_FILE = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[a-z0-9]+$|_test\.[a-z0-9]+$/i;
@@ -81,6 +83,7 @@ function verify({ profile, cwd, base, trustWorkingCopy = false, timeoutMs = 6000
     throw new Error(`profile "${profile}": minTests needs countPattern (regex with one capture group)`);
   }
 
+  const finish = startEvidence({ cwd, profile, base, trustWorkingCopy });
   const run = spawnProfile(p.cmd, path.join(cwd, p.cwd || '.'), timeoutMs);
   const output = `${run.stdout || ''}${run.stderr || ''}`;
   const exitCode = run.status === null ? -1 : run.status;
@@ -100,7 +103,10 @@ function verify({ profile, cwd, base, trustWorkingCopy = false, timeoutMs = 6000
     status = 'review';
     reasons.push(`test file(s) lost more lines than they gained: ${tamper.weakened.join(', ')}`);
   }
-  return { status, exitCode, testCount, tamper, reasons };
+  const result = { status, exitCode, testCount, tamper, reasons };
+  // Why the command failed; a command that could not start or timed out has only the spawn error to show.
+  if (exitCode !== 0) result.outputTail = tailOutput(run.error ? `${output}\n${run.error.message}` : output);
+  return { ...result, ...finish(result) };
 }
 
 module.exports = { verify, loadConfig, checkTamper, countTests, CONFIG_PATH };
