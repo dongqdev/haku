@@ -217,3 +217,64 @@ test('startWorker records the Scope the task declares', () => {
   const record = startWorker({ cwd: repo, issue: 5, title: 'x', base: 'main', home, host });
   assert.deepStrictEqual(record.scope, ['src/**', 'tests/**']);
 });
+
+// ---- parentheses in a Scope: part of a path or a remark (issue #176) ----------------------------------------------
+
+test('parentheses that belong to a path stay in the glob', () => {
+  const line = 'src/lib/auth/password.ts, src/lib/auth/signup.ts, src/app/(auth)/actions.ts, src/app/(auth)/messages.ts, src/app/(auth)/signup/page.tsx, tests/auth/**';
+  assert.deepStrictEqual(scopeParts(`Scope: ${line}`), { globs: line.split(', '), ignored: [] });
+  for (const glob of ['app/(group)/[id]/page.tsx', 'app/(shop)/**', 'app/(shop)/*.tsx', '(marketing)/page.tsx', 'src/app/(auth)',
+    'app/feed/(.)photo/page.tsx', 'app/(..)(..)photo/**', 'docs/page(1).md', 'app/(a)/{x,y}/**', '`src/app/(auth)/actions.ts`']) {
+    assert.deepStrictEqual(scopeParts(`Scope: ${glob}, z.js`), { globs: [glob.replace(/`/g, ''), 'z.js'], ignored: [] }, glob);
+  }
+});
+
+test('the matcher reads parentheses and square brackets in a Scope literally', () => {
+  const inside = (glob, file) => matcher(glob, { anywhere: false })(file);
+  assert.strictEqual(inside('app/(group)/[id]/page.tsx', 'app/(group)/[id]/page.tsx'), true);
+  assert.strictEqual(inside('app/(group)/[id]/page.tsx', 'app/group/i/page.tsx'), false);
+  assert.strictEqual(inside('app/(shop)/**', 'app/(shop)/cart/page.tsx'), true);
+  assert.strictEqual(inside('app/(shop)/**', 'app/shop/cart/page.tsx'), false);
+  assert.strictEqual(inside('src/app/(auth)', 'src/app/(auth)/actions.ts'), true);
+  const found = configChanges(['src/app/(auth)/actions.ts', 'src/app/auth/actions.ts'], { patterns: ['**'], scope: scopeOf('Scope: src/app/(auth)/**') });
+  assert.deepStrictEqual(found.map(f => f.inScope).sort(), [false, true]);
+});
+
+test('remarks in parentheses are still left out, with commas or nesting inside, also next to a path with parentheses', () => {
+  const read = line => scopeParts(`Scope: ${line}`);
+  assert.deepStrictEqual(read('src/** (테스트 제외)'), { globs: ['src/**'], ignored: [] });
+  assert.deepStrictEqual(read('a.js, b.js (새 파일)'), { globs: ['a.js', 'b.js'], ignored: [] });
+  assert.deepStrictEqual(read('a.js (새 파일, 삭제 없음), b.js'), { globs: ['a.js', 'b.js'], ignored: [] });
+  assert.deepStrictEqual(read('a.js (see (x), y), b.js'), { globs: ['a.js', 'b.js'], ignored: [] });
+  assert.deepStrictEqual(read('src/**(신규), lib/a.js(new file, small)'), { globs: ['src/**', 'lib/a.js'], ignored: [] });
+  assert.deepStrictEqual(read('(신규) a.js, `b.js` (x)'), { globs: ['a.js', 'b.js'], ignored: [] });
+  assert.deepStrictEqual(read('(신규)a.js'), { globs: ['a.js'], ignored: [] });
+  assert.deepStrictEqual(read('app/(auth)/** (로그인, 가입), b.js'), { globs: ['app/(auth)/**', 'b.js'], ignored: [] });
+  assert.deepStrictEqual(read('src/ (소스, 전부)'), { globs: ['src/**'], ignored: [] });
+});
+
+test('a Scope entry that cannot be read is reported as written, never dropped or turned into another path', () => {
+  const read = line => scopeParts(`Scope: ${line}`);
+  assert.deepStrictEqual(read('a.js, (설명만)'), { globs: ['a.js'], ignored: ['(설명만)'] });
+  assert.deepStrictEqual(read('src/app/(my group)/x.ts, b.js'), { globs: ['b.js'], ignored: ['src/app/(my group)/x.ts'] });
+  assert.deepStrictEqual(read('src/(a, b)/x.ts, b.js'), { globs: ['b.js'], ignored: ['src/(a, b)/x.ts'] });
+  assert.deepStrictEqual(read('docs/Report (final).md'), { globs: null, ignored: ['docs/Report (final).md'] });
+  assert.deepStrictEqual(read('a.js (닫지 않음, b.js'), { globs: ['b.js'], ignored: ['a.js (닫지 않음'] });
+  assert.deepStrictEqual(read('a.js, , b.js,'), { globs: ['a.js', 'b.js'], ignored: [] });
+});
+
+test('a spaced remark glued to a folder is left out unless the path goes on after it', () => {
+  const read = line => scopeParts(`Scope: ${line}`);
+  assert.deepStrictEqual(read('scripts/(lib 전체)'), { globs: ['scripts/**'], ignored: [] });
+  assert.deepStrictEqual(read('scripts/(lib, 전체), b.js'), { globs: ['scripts/**', 'b.js'], ignored: [] });
+  assert.deepStrictEqual(read('app/(my group)/x.ts'), { globs: null, ignored: ['app/(my group)/x.ts'] });
+  // Without a space it cannot be told from a route group, so it is kept as written.
+  assert.deepStrictEqual(read('scripts/(설명)'), { globs: ['scripts/(설명)'], ignored: [] });
+});
+
+test('parentheses inside braces stay part of the path', () => {
+  for (const glob of ['app/{(a),b}/**', 'app/{b,(a)}/**', 'app/{b,(a),c}/x.ts']) {
+    assert.deepStrictEqual(scopeParts(`Scope: ${glob}`), { globs: [glob], ignored: [] }, glob);
+  }
+  assert.strictEqual(matcher('app/{(a),b}/**', { anywhere: false })('app/(a)/page.tsx'), true);
+});

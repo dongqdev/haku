@@ -82,28 +82,75 @@ function patternsFrom(config) {
   return [...DEFAULT_PATTERNS, ...extra];
 }
 
-// "Scope:" of the task issue: comma separated globs (a comma inside braces or a bracketed remark stays put).
-// `ignored` are entries that cannot be read as a path pattern (a sentence, for example). globs is null when the
-// issue declares none.
+// Start index -> end index of every outermost matched "(...)" pair. A parenthesis without a partner is ordinary text.
+function parenGroups(text) {
+  const open = [];
+  const pairs = [];
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '(') open.push(i);
+    else if (text[i] === ')' && open.length) pairs.push([open.pop(), i]);
+  }
+  const groups = new Map();
+  let covered = -1;
+  for (const [start, end] of pairs.sort((a, b) => a[0] - b[0])) {
+    if (start > covered) { groups.set(start, end); covered = end; }
+  }
+  return groups;
+}
+
+// Whether the "(...)" at start..end belongs to a path ("app/(auth)/x.ts", "page(1).tsx") rather than being a remark
+// ("src/** (tests excluded)"). With a space inside it is a remark, unless a "/" follows: then the path goes on, and
+// keeping the group gets the entry reported as unreadable instead of turned into a different path. Without a space
+// it is part of the path when it touches a "/", sits inside braces, or is glued to text on both sides (no comma).
+function inPath(text, start, end, inBraces) {
+  const before = text[start - 1] || ' ';
+  const after = text[end + 1] || ' ';
+  const group = text.slice(start, end + 1);
+  if (/\s/.test(group)) return after === '/';
+  if (before === '/' || after === '/' || inBraces) return true;
+  const glued = c => !/[\s,`'"]/.test(c);
+  return glued(before) && glued(after) && !group.includes(',');
+}
+
+// The comma separated entries of a Scope line, each as written (`raw`) and as a pattern with its remarks blanked out.
+// A comma inside braces or inside parentheses does not end an entry.
+function scopeEntries(text) {
+  const groups = parenGroups(text);
+  const entries = [];
+  let depth = 0;
+  let raw = '';
+  let pattern = '';
+  const flush = () => { entries.push({ raw, pattern }); raw = ''; pattern = ''; };
+  for (let i = 0; i < text.length; i += 1) {
+    const end = groups.get(i);
+    if (end !== undefined) {
+      const group = text.slice(i, end + 1);
+      raw += group;
+      pattern += inPath(text, i, end, depth > 0) ? group : ' ';
+      i = end;
+      continue;
+    }
+    const c = text[i];
+    if (c === '{') depth += 1;
+    if (c === '}') depth = Math.max(0, depth - 1);
+    if (c === ',' && depth === 0) flush(); else { raw += c; pattern += c; }
+  }
+  flush();
+  return entries;
+}
+
+// "Scope:" of the task issue: comma separated globs. Parentheses that are part of a path stay; remarks in
+// parentheses are left out. `ignored` are entries that cannot be read as a path pattern (a sentence, or a remark
+// standing alone, for example). globs is null when the issue declares none.
 function scopeParts(body) {
   const m = readableText(body || '').match(/^Scope:[ \t]*(.+)$/im);
   if (!m) return { globs: null, ignored: [] };
-  const text = m[1].replace(/\([^)]*\)/g, ' ');
-  const entries = [];
-  let depth = 0;
-  let cur = '';
-  for (const c of text) {
-    if (c === '{') depth += 1;
-    if (c === '}') depth = Math.max(0, depth - 1);
-    if (c === ',' && depth === 0) { entries.push(cur); cur = ''; } else cur += c;
-  }
-  entries.push(cur);
   const globs = [];
   const ignored = [];
-  for (const raw of entries) {
-    const g = tidy(raw);
-    if (g === null) continue;
-    if (/\s/.test(g)) ignored.push(raw.trim()); else globs.push(g);
+  for (const { raw, pattern } of scopeEntries(m[1])) {
+    const g = tidy(pattern);
+    if (g !== null && !/\s/.test(g)) globs.push(g);
+    else if (raw.trim()) ignored.push(raw.trim());
   }
   return { globs: globs.length ? globs : null, ignored };
 }

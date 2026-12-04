@@ -170,3 +170,11 @@ test('linkFromMain links dependency folders, keeps them out of status, and worke
   assert.ok(!fs.existsSync(w.path));
   assert.ok(fs.existsSync(path.join(repo, 'node_modules', 'dep.txt')));
 });
+
+test('the worker record keeps Scope paths with parentheses', () => {
+  const { repo, home } = setup();
+  const body = 'Scope: src/app/(auth)/actions.ts, app/(shop)/** (장바구니, 결제)';
+  const host = { getIssue: () => ({ number: 8, url: 'https://github.com/o/r/issues/8', state: 'open', body, labels: [{ name: 'haku' }, { name: 'type:task' }] }) };
+  const w = startWorker({ cwd: repo, issue: 8, title: 'Route groups', base: 'main', home, host });
+  assert.deepStrictEqual(w.scope, ['src/app/(auth)/actions.ts', 'app/(shop)/**']);
+});
