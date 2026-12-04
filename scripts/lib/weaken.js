@@ -202,4 +202,4 @@ function renderChanges(found) {
   return `${head}\n${lines.join('\n')}\n`;
 }
 
-module.exports = { DEFAULT_PATTERNS, matcher, expandBraces, patternsFrom, scopeEntries, scopeOf, scopeParts, configChanges, renderChanges };
+module.exports = { DEFAULT_PATTERNS, tidy, matcher, expandBraces, patternsFrom, scopeEntries, scopeOf, scopeParts, configChanges, renderChanges };

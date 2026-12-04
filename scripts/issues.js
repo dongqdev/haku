@@ -7,6 +7,7 @@ const { spawnSync } = require('child_process');
 const { createGitHubHost } = require('./lib/github-host');
 const { reconcile, describeWarning, acceptClosedTask } = require('./lib/reconcile');
 const { publish } = require('./lib/publish');
+const { ignoreChecker } = require('./lib/git-ignore');
 const { verify } = require('./lib/verify');
 const { recordVerification } = require('./lib/evidence');
 const { doneCheck } = require('./lib/done-gate');
@@ -66,7 +67,8 @@ Usage:
   issues.js project-names --names <a,b,c> [--owner <account>]
   issues.js project-new --name <repo> --dir <parent folder> [--owner <account>] [--visibility private|public] [--apply]
 
-publish       Dry-run by default; --apply creates the story/milestone/task issues.
+publish       Dry-run by default; --apply creates the story/milestone/task issues. A newFiles path that git ignores is
+              an error; an ignored Scope entry and an unsourced "the API has no ..." sentence are warnings.
               Progress is kept in <draft>.map.json so an interrupted run resumes.
 reconcile     Dry-run by default; --apply closes merged-but-open tasks and rolls up. --only N,M closes just those (a number
               that is not in the plan is not closed and the reason is printed); --except N,M leaves those open. The guards still apply.
@@ -150,8 +152,9 @@ function defaultBranchFiles() {
   const head = tryGit(['symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD']);
   const candidates = [head.status === 0 ? head.stdout.trim() : null, 'origin/main', 'origin/master', 'main', 'master'].filter(Boolean);
   for (const ref of candidates) {
-    const r = tryGit(['ls-tree', '-r', '--name-only', ref]);
-    if (r.status === 0) return r.stdout.split('\n').filter(Boolean);
+    // --full-tree: the whole repository from its root even when run in a subfolder; -z: names are not quoted.
+    const r = tryGit(['ls-tree', '-r', '-z', '--full-tree', '--name-only', ref]);
+    if (r.status === 0) return r.stdout.split('\0').filter(Boolean);
   }
   return null;
 }
@@ -185,7 +188,8 @@ function main(argv) {
           state,
           orchestrator: opts.orchestrator || null,
           titlePrefix: titlePrefixOn(cfg.config),
-          files: opts.apply ? null : defaultBranchFiles()
+          files: defaultBranchFiles(),
+          isIgnored: ignoreChecker()
         });
       } finally {
         // Save progress even when publish throws midway, so a retry resumes instead of duplicating.
