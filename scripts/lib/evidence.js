@@ -3,8 +3,9 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { verifiedMarker } = require('./model');
+const { verifiedMarker, issueType, prRefs } = require('./model');
 const { harnessSection, visibleText } = require('./worker-mode');
+const { closureDetail, mergeTimes, childIndex, tasksUnder } = require('./reconcile');
 
 // What `verify` really ran, kept per commit under the git common directory: never committed, and shared by every
 // worktree of one clone. `verify-record` accepts a T1 pass only on the strength of such a record.
@@ -143,22 +144,129 @@ function requireMerged(cwd, found) {
   if (!byName && !byCommit) throw refusal(`the verification used the base "${found.base}", not the default branch ${name} or a commit on it`);
 }
 
-// The profile the task asks for (its Harness section, else a visible line of a hand-written issue); null when none.
-function taskProfile(body) {
+// A "Name: value" line the task carries (its Harness section, else a visible line of a hand-written issue); null when none.
+function harnessField(body, name) {
   const text = visibleText(String(body || ''));
   const section = harnessSection(text);
-  const m = (section === null ? text : section).match(/^Verify-Profile:[ \t]*(.*?)[ \t\r]*$/im);
+  const m = (section === null ? text : section).match(new RegExp(`^${name}:[ \\t]*(.*?)[ \\t\\r]*$`, 'im'));
   return m && m[1] ? m[1] : null;
 }
 
-function requireProfile(host, issue, found) {
+// The issue the pass is recorded on, after checking that the verification ran the profile it asks for.
+function requireProfile(host, number, found) {
+  let issue;
   let wanted;
   try {
-    wanted = taskProfile(host.getIssue(issue).body);
+    issue = host.getIssue(number);
+    wanted = harnessField(issue.body, 'Verify-Profile');
   } catch (err) {
-    throw refusal(`issue #${issue} could not be read for its Verify-Profile: ${firstLine(err)}`);
+    throw refusal(`issue #${number} could not be read for its Verify-Profile: ${firstLine(err)}`);
   }
-  if (wanted && wanted !== found.profile) throw refusal(`issue #${issue} asks for the profile "${wanted}", the verification ran "${found.profile}"`);
+  if (wanted && wanted !== found.profile) throw refusal(`issue #${number} asks for the profile "${wanted}", the verification ran "${found.profile}"`);
+  return issue;
+}
+
+// The merged pull request tied to an issue that was merged last (by number when the times do not tell them apart).
+function lastMerged(prs, number) {
+  const when = pr => Date.parse(pr.mergedAt) || 0;
+  return prs.filter(pr => prRefs(pr).has(number)).sort((a, b) => when(b) - when(a) || b.number - a.number)[0] || null;
+}
+
+const RETRY = 'if it was merged just now, run `git fetch origin` and retry in a moment';
+
+// The pull request whose work closed this issue: the one the last close names, else (closed by hand after the merge,
+// as reconcile does) the last merged one that refers to it.
+function closingMerge(host, number, base, prs) {
+  const { kind, closedByPr } = closureDetail(host, number, base, mergeTimes(prs).get(number));
+  const last = lastMerged(prs, number);
+  if (!closedByPr && !last) throw refusal(`no merged pull request into ${base} closes issue #${number}; ${RETRY}`);
+  if (kind !== 'merged') throw refusal(`issue #${number} is closed, but merged work is not confirmed as what closed it (${kind}); ${RETRY}`);
+  if (!closedByPr) return last;
+  const named = prs.find(p => p.number === closedByPr);
+  if (!named) throw refusal(`pull request #${closedByPr} closed issue #${number}, but it is not in the list of merged pull requests into ${base}; ${RETRY}`);
+  return named;
+}
+
+// An issue that still shows as open (right after the merge, or reopened) is judged by the last merged pull request
+// that refers to it, which must be newer than the last reopen: work from before it was found wanting.
+function openMerge(host, number, base, prs) {
+  const pr = lastMerged(prs, number);
+  if (!pr) throw refusal(`no merged pull request into ${base} closes issue #${number}; ${RETRY}`);
+  let reopenedAt;
+  try {
+    reopenedAt = host.issueClosers(number).reopenedAt;
+  } catch (err) {
+    throw refusal(`the reopen history of #${number} could not be read: ${firstLine(err)}; retry in a moment`);
+  }
+  if (reopenedAt && !(Date.parse(pr.mergedAt) > Date.parse(reopenedAt))) {
+    throw refusal(`issue #${number} was reopened after pull request #${pr.number} was merged, or their order cannot be told; merge the new work first (${RETRY})`);
+  }
+  return pr;
+}
+
+// A T1 pass on a task contains the work of that task: the merge commit of the pull request that closed it.
+function requireTaskMerge(host, cwd, number, issue, found) {
+  let base;
+  let prs;
+  try {
+    base = host.defaultBranch();
+    prs = host.listMergedPrs(base);
+  } catch (err) {
+    throw refusal(`the merged pull request that closed #${number} could not be confirmed: ${firstLine(err)}; retry in a moment`);
+  }
+  const pr = (issue.state === 'closed' ? closingMerge : openMerge)(host, number, base, prs);
+  if (!pr.mergeCommit) throw refusal(`the host gives no merge commit of pull request #${pr.number}; ${RETRY}`);
+  if (!isAncestor(cwd, pr.mergeCommit, found.sha)) {
+    throw refusal(`${found.sha} does not contain ${pr.mergeCommit}, the merge commit of pull request #${pr.number} that closed #${number}; verify that commit or a later one (${RETRY})`);
+  }
+}
+
+// A failed read of the host is null; a mistake in the code (for example a host without the method) is not.
+function hostRead(read) {
+  try {
+    return read();
+  } catch (err) {
+    if (err instanceof TypeError || err instanceof ReferenceError) throw err;
+    return null;
+  }
+}
+
+// The merged work of the closed tasks under a story or milestone, as far as the host can tell; nothing otherwise.
+function childMerges(host, issue, number) {
+  const issues = hostRead(() => host.listIssues());
+  if (!issues) return [];
+  const closed = tasksUnder({ ...issue, number }, childIndex(issues), new Map(issues.map(i => [i.number, i])))
+    .filter(t => t.state === 'closed');
+  if (!closed.length) return [];
+  const prs = hostRead(() => host.listMergedPrs(host.defaultBranch()));
+  if (!prs) return [];
+  return closed.map(t => ({ task: t.number, pr: lastMerged(prs, t.number) })).filter(m => m.pr && m.pr.mergeCommit);
+}
+
+// A story or milestone is closed by roll-up and has no pull request of its own: it answers for its closed tasks.
+function requireChildMerges(host, cwd, number, issue, found) {
+  for (const { task, pr } of childMerges(host, issue, number)) {
+    if (!isAncestor(cwd, pr.mergeCommit, found.sha)) {
+      throw refusal(`${found.sha} does not contain ${pr.mergeCommit}, the merge commit of pull request #${pr.number} of the closed task #${task}; verify a commit after the last merge (${RETRY})`);
+    }
+  }
+}
+
+function requireWork(host, cwd, number, issue, found) {
+  // Only a story or a milestone answers for its children; anything else, labelled or not, is judged as a task.
+  const check = ['story', 'milestone'].includes(issueType(issue)) ? requireChildMerges : requireTaskMerge;
+  check(host, cwd, number, issue, found);
+}
+
+// A host that is made only when it is first asked for something.
+function lazyHost(create) {
+  let host = null;
+  return new Proxy({}, {
+    get: (target, name) => (...args) => {
+      if (!host) host = create();
+      return host[name](...args);
+    }
+  });
 }
 
 // Posts the verification marker on the task. Only a T1 pass needs stored evidence: T2 is judged by CI, T3 by the user.
@@ -170,11 +278,11 @@ function recordVerification({ host, cwd, issue, kind, status, sha, reviewed }) {
   if (kind === 'T1' && status === 'pass') {
     const found = requireEvidence({ cwd, sha, reviewed });
     requireMerged(cwd, found);
-    requireProfile(host, issue, found);
+    requireWork(host, cwd, issue, requireProfile(host, issue, found), found);
     recorded = found.sha;
   }
   host.commentIssue(issue, `${verifiedMarker({ kind, status, sha: recorded })}\nVerification ${status} (${kind}).`);
   return { issue, kind, status, sha: recorded || null };
 }
 
-module.exports = { startEvidence, requireEvidence, recordVerification, evidenceDir };
+module.exports = { startEvidence, requireEvidence, recordVerification, evidenceDir, harnessField, lazyHost };

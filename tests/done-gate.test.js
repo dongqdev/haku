@@ -36,6 +36,30 @@ test('a failed verification record does not count', () => {
   assert.deepStrictEqual(r.missing, ['post-merge-verification']);
 });
 
+const marker = kind => verifiedMarker({ kind, status: 'pass', sha: 'abc' });
+const gateFor = (body, kinds) => {
+  const h = host({ prs: [mergedPr], comments: [summary, ...kinds.map(marker)] });
+  h.getIssue = () => ({ number: 5, state: 'closed', body, labels: [] });
+  return doneCheck(h, 5).missing;
+};
+const harness = kind => `why\r\n\r\n## Harness\r\nVerify-Kind: ${kind}\r\n`;
+
+test('a task whose Verify-Kind is T1 counts only a T1 pass', () => {
+  for (const body of [harness('T1'), 'Verify-Kind: T1']) {
+    assert.deepStrictEqual(gateFor(body, ['T2']), ['post-merge-verification'], body);
+    assert.deepStrictEqual(gateFor(body, ['T3']), ['post-merge-verification'], body);
+    assert.deepStrictEqual(gateFor(body, ['T2', 'T1']), [], body);
+  }
+  // a line copied into the free text never wins over the Harness section
+  assert.deepStrictEqual(gateFor(`Verify-Kind: T2\n\n${harness('T1')}`, ['T2']), ['post-merge-verification']);
+});
+
+test('without Verify-Kind, or with T2 or T3, a pass of any kind counts', () => {
+  for (const body of ['', 'no kind line', harness('T2'), harness('T3'), '```\nVerify-Kind: T1\n```']) {
+    for (const kind of ['T1', 'T2', 'T3']) assert.deepStrictEqual(gateFor(body, [kind]), [], `${body} ${kind}`);
+  }
+});
+
 test('unknown issue is refused', () => {
   assert.strictEqual(doneCheck(host(), 99).ok, false);
 });

@@ -162,7 +162,7 @@ function createGitHubHost({ repo = null, ghBin = 'gh', exec = execFileSync, perP
       const [owner, name] = repoSlug().split('/');
       const query = 'query($owner:String!,$name:String!,$base:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){'
         + 'pullRequests(states:MERGED,baseRefName:$base,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:ASC}){'
-        + 'pageInfo{hasNextPage endCursor} nodes{number body headRefName headRefOid mergedAt '
+        + 'pageInfo{hasNextPage endCursor} nodes{number body headRefName headRefOid mergedAt mergeCommit{oid} '
         + 'closingIssuesReferences(first:50){pageInfo{hasNextPage} nodes{number}}}}}}';
       // created, oldest first: neither changes when a pull request is commented on or edited mid-read
       const nodes = readStable(() => readAllCursors(after => {
@@ -183,6 +183,7 @@ function createGitHubHost({ repo = null, ghBin = 'gh', exec = execFileSync, perP
           headRefName: pr.headRefName,
           headRefOid: pr.headRefOid,
           mergedAt: pr.mergedAt,
+          mergeCommit: pr.mergeCommit ? pr.mergeCommit.oid : null,
           closingIssues: refs.nodes.map(r => r.number)
         };
       });

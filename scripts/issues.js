@@ -9,7 +9,7 @@ const { reconcile, describeWarning, acceptClosedTask } = require('./lib/reconcil
 const { publish } = require('./lib/publish');
 const { ignoreChecker } = require('./lib/git-ignore');
 const { verify } = require('./lib/verify');
-const { recordVerification } = require('./lib/evidence');
+const { recordVerification, lazyHost } = require('./lib/evidence');
 const { doneCheck } = require('./lib/done-gate');
 const { startWorker, removeWorker, listWorkers } = require('./lib/worker');
 const { prState } = require('./lib/pr-state');
@@ -83,8 +83,10 @@ verify        Exit 0 = pass, 1 = fail, 2 = review needed (see reasons). The JSON
               git common directory; a run on a tree with uncommitted or untracked files does not count (evidence: false).
 verify-record A T1 pass needs --sha (7 characters or more) of a commit on origin's default branch whose latest stored
               verification passed, or asked for review (then add --reviewed after reading the diff), with the task's
-              Verify-Profile and the default branch (or a commit on it) as base. Failures, T2 and T3 need none of this.
-done-check    Exit 0 only when a worker may be deleted.
+              Verify-Profile and the default branch (or a commit on it) as base. On a story or milestone the commit must also
+              contain the merge commits of its closed tasks, where they can be determined; on any other issue (a task) that
+              of the merged pull request that closed it, newer than its last reopen. Failures, T2 and T3 need none of this.
+done-check    Exit 0 only when a worker may be deleted. A task whose Verify-Kind is T1 needs a T1 pass.
 project-names Checks candidate repository names against the account's existing repositories (read-only).
 branch-protection  Reports whether the default branch is protected (protected, unprotected, unavailable = plan limit, unknown)
               and which merge modes are allowed: without protection only approve-each. Read-only.
@@ -236,7 +238,7 @@ function main(argv) {
       needIssue(opts);
       recordVerification({
         // the host is made only when it is needed, after the local evidence checks passed
-        host: { getIssue: n => host().getIssue(n), commentIssue: (n, body) => host().commentIssue(n, body) },
+        host: lazyHost(host),
         cwd: opts.cwd || process.cwd(),
         issue: opts.issue,
         kind: opts.kind,
