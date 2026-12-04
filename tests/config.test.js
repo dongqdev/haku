@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { readConfig, titlePrefixOn } = require('../scripts/lib/config');
+const { readConfig, titlePrefixOn, maxWorkers } = require('../scripts/lib/config');
 const { slugify, stripPrefix, withPrefix } = require('../scripts/lib/model');
 const { publish, validateDraft } = require('../scripts/lib/publish');
 const { startWorker } = require('../scripts/lib/worker');
@@ -27,6 +27,20 @@ test('the config is found from a subfolder of the repository, not only from its 
     assert.strictEqual(titlePrefixOn(config), false, cwd);
     assert.deepStrictEqual(warnings, []);
   }
+});
+
+test('maxWorkers is a whole number of at least 1; anything else is reported and the default applies', () => {
+  for (const good of [1, 5]) {
+    const { config, warnings } = readConfig(repoWith(JSON.stringify({ maxWorkers: good })));
+    assert.strictEqual(maxWorkers(config), good);
+    assert.deepStrictEqual(warnings, []);
+  }
+  for (const bad of [0, -1, 2.5, '3', true, null]) {
+    const { config, warnings } = readConfig(repoWith(JSON.stringify({ maxWorkers: bad })));
+    assert.strictEqual(maxWorkers(config), 2, String(bad));
+    assert.match(warnings.join('\n'), /maxWorkers .*at least 1.*default \(2\)/, String(bad));
+  }
+  assert.strictEqual(maxWorkers({}), 2);
 });
 
 test('without a config file the defaults apply and nothing is reported', () => {

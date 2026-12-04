@@ -377,3 +377,124 @@ test('worker-start and worker-launch on the command line refuse an open or unrea
   assert.strictEqual(ok.status, 0, ok.stderr);
   assert.strictEqual(JSON.parse(ok.stdout).issue, 10);
 });
+
+// ---- closed dependencies that may not have delivered their work (warned, never refused)
+const MERGE_TIME = '2026-01-01T00:00:00Z';
+const closers = (over = {}) => ({ state: 'closed', repo: 'o/r', closedAt: '2026-01-02T00:00:00Z', reopenedAt: null, stateReason: 'completed', closedBy: { type: 'none' }, prs: [], ...over });
+const byPr = closers({ closedBy: { type: 'pr', number: 50, merged: true, base: 'main', repo: 'o/r' } });
+function closureHost(issues, history, over = {}) {
+  const calls = { mergedList: 0 };
+  return {
+    calls,
+    ...fakeHost(issues),
+    defaultBranch: () => 'main',
+    issueClosers: n => { if (!history[n]) throw new Error(`no history for #${n}`); return history[n]; },
+    listMergedPrs: () => { calls.mergedList += 1; return []; },
+    listComments: () => [],
+    ...over
+  };
+}
+const startTen = host => {
+  const { repo, home } = setup();
+  return startWorker({ cwd: repo, issue: 10, title: 'x', base: 'main', home, host });
+};
+const dep = n => task(n, '', 'closed');
+
+test('a dependency closed by a merged pull request gives no warning and the merged list is not read', () => {
+  const host = closureHost([dep(3), task(10, harness('#3'))], { 3: byPr });
+  assert.strictEqual(startTen(host).warnings, undefined);
+  assert.strictEqual(host.calls.mergedList, 0);
+});
+
+test('a dependency closed by hand after a merged pull request that names it gives no warning', () => {
+  const host = closureHost([dep(3), task(10, harness('#3'))], { 3: closers() },
+    { listMergedPrs: () => [{ number: 50, body: 'Closes #3', headRefName: 'x', mergedAt: MERGE_TIME }] });
+  assert.strictEqual(startTen(host).warnings, undefined);
+});
+
+test('a dependency closed as not planned or without a merged pull request is named with the reason, and the worker starts', () => {
+  const host = closureHost([dep(3), dep(4), dep(5), dep(6), task(10, harness('#3, #4, #5, #6'))], {
+    3: closers({ stateReason: 'not_planned' }),
+    4: closers(),
+    5: closers({ prs: [{ number: 51, state: 'closed', merged: false, base: 'main' }] }),
+    6: byPr
+  });
+  const w = startTen(host);
+  assert.strictEqual(w.issue, 10);
+  assert.ok(fs.existsSync(w.path));
+  assert.strictEqual(w.warnings.length, 3);
+  assert.match(w.warnings[0], /dependency #3 .*closed as not planned/);
+  assert.match(w.warnings[1], /dependency #4 .*closed without a merged pull request/);
+  assert.match(w.warnings[2], /dependency #5 .*closed unmerged or merged elsewhere/);
+  assert.strictEqual(host.calls.mergedList, 1, 'the merged list is read once for all dependencies');
+});
+
+test('a close accepted on purpose and a closed unmerged pull request are named too', () => {
+  const pull = { ...dep(4), url: 'https://github.com/o/r/pull/4' };
+  const host = closureHost([dep(3), pull, task(10, harness('#3, #4'))], { 3: closers() },
+    { listComments: () => [{ authorAssociation: 'OWNER', body: '<!-- haku:accepted-close -->\nnot needed', createdAt: '2026-01-03T00:00:00Z' }] });
+  const w = startTen(host);
+  assert.match(w.warnings[0], /dependency #3 .*closed on purpose without a merged pull request/);
+  assert.match(w.warnings[1], /dependency #4 .*pull request that was closed without being merged/);
+});
+
+test('when the closure cannot be determined the warning says it could not be checked', () => {
+  const broken = () => { throw new Error('HTTP 502\nmore detail'); };
+  for (const [history, over] of [
+    [{}, {}],
+    [{ 3: closers() }, { listMergedPrs: broken }],
+    [{ 3: byPr }, { defaultBranch: broken }]
+  ]) {
+    const w = startTen(closureHost([dep(3), task(10, harness('#3'))], history, over));
+    assert.strictEqual(w.warnings.length, 1);
+    assert.match(w.warnings[0], /dependency #3 .*could not be checked/);
+    assert.ok(!/without a merged|more detail/.test(w.warnings[0]), w.warnings[0]);
+  }
+});
+
+test('a story or milestone dependency is closed by roll-up: only not planned is warned about', () => {
+  const story = n => ({ ...issue(n, 'story', 'closed'), body: '' });
+  const host = closureHost([story(3), story(4), task(10, harness('#3, #4'))], { 3: closers(), 4: closers({ stateReason: 'not_planned' }) });
+  const w = startTen(host);
+  assert.strictEqual(w.warnings.length, 1);
+  assert.match(w.warnings[0], /dependency #4 .*not planned/);
+});
+
+// ---- the limit of the command line comes from .haku/config.json
+function cliWith(maxWorkers) {
+  const { repo, home } = setup();
+  fs.mkdirSync(path.join(repo, '.haku'));
+  fs.writeFileSync(path.join(repo, '.haku', 'config.json'), JSON.stringify({ maxWorkers }));
+  const issues = [1, 2, 3, 4].map(n => task(n));
+  return (...args) => runCli([...args, '--cwd', repo], issues, home);
+}
+const startArgs = n => ['worker-start', '--issue', String(n), '--title', 't', '--base', 'main'];
+const launchArgs = n => ['worker-launch', '--issue', String(n), '--orchestrator', 'o', '--base', 'main'];
+
+test('worker-start and worker-launch use maxWorkers from .haku/config.json', () => {
+  const one = cliWith(1);
+  assert.strictEqual(one(...startArgs(1)).status, 0);
+  for (const args of [startArgs(2), launchArgs(2)]) {
+    const r = one(...args);
+    assert.strictEqual(r.status, 1);
+    assert.match(r.stderr, /worker limit reached \(1\/1/);
+  }
+  const three = cliWith(3);
+  for (const n of [1, 2, 3]) {
+    const r = three(...startArgs(n));
+    assert.strictEqual(r.status, 0, r.stderr);
+  }
+  for (const args of [startArgs(4), launchArgs(4)]) assert.match(three(...args).stderr, /worker limit reached \(3\/3/);
+});
+
+test('an unusable maxWorkers in .haku/config.json is warned about and the default applies', () => {
+  for (const bad of [0, 1.5, '3', null]) {
+    const run = cliWith(bad);
+    for (const n of [1, 2]) {
+      const r = run(...startArgs(n));
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.match(r.stderr, /maxWorkers .*at least 1.*default \(2\)/);
+    }
+    for (const args of [startArgs(3), launchArgs(3)]) assert.match(run(...args).stderr, /worker limit reached \(2\/2/, String(bad));
+  }
+});

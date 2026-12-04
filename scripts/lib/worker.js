@@ -7,8 +7,8 @@ const { spawnSync } = require('child_process');
 const { slugify, stripPrefix, issueType, labelNames, dependsOn, stripNonClaims, BASE_LABEL } = require('./model');
 const { harnessSection } = require('./worker-mode');
 const { scopeOf } = require('./weaken');
-
-const DEFAULT_MAX_WORKERS = 2;
+const { closureDetail, mergeTimes } = require('./reconcile');
+const { DEFAULT_MAX_WORKERS } = require('./config');
 
 const GIT_TIMEOUT_MS = 60000;
 
@@ -59,16 +59,19 @@ function assertTaskIssue(host, issue) {
 // A task must not start while an issue on its "Depends-On:" line is open: its branch would be cut from a base that
 // lacks that work. The line is read from the Harness section (the whole body of a hand-written issue without one),
 // with the same parser `status` uses. A dependency that cannot be read is a refusal too, never a pass.
+// Returns the dependencies that are closed, as read, for closedDependencyWarnings.
 function assertDependenciesClosed(host, task, issue) {
   const body = String(task.body || '');
   const section = harnessSection(stripNonClaims(body));
   const open = [];
   const unreadable = [];
+  const closed = [];
   for (const n of new Set(dependsOn({ body: section === null ? body : section }))) {
     let state = null;
+    let found = null;
     let why = 'no state in the answer';
     try {
-      const found = host.getIssue(n);
+      found = host.getIssue(n);
       if (found) state = found.state;
       else why = 'not found';
     } catch (err) {
@@ -76,12 +79,67 @@ function assertDependenciesClosed(host, task, issue) {
     }
     if (state === 'open') open.push(`#${n}`);
     // "merged" is how gh answers when the number is a merged pull request: that work is in
-    else if (state !== 'closed' && state !== 'merged') unreadable.push(`#${n} (${state ? `unknown state "${state}"` : why})`);
+    else if (state === 'closed') closed.push({ number: n, found });
+    else if (state !== 'merged') unreadable.push(`#${n} (${state ? `unknown state "${state}"` : why})`);
   }
   const reasons = [];
   if (open.length) reasons.push(`it depends on open issue(s) ${open.join(', ')} (Depends-On); finish and close them first`);
   if (unreadable.length) reasons.push(`its dependency could not be read: ${unreadable.join(', ')}`);
   if (reasons.length) throw new Error(`refusing to start a worker for #${issue}; ${reasons.join('; ')}`);
+  return closed;
+}
+
+const CLOSURE_REASONS = {
+  accepted: 'it was recorded as closed on purpose without a merged pull request',
+  'open-pr': 'it is closed without a merged pull request (a linked pull request is still open)',
+  'closed-pr': 'it is closed without a merged pull request into the default branch (linked pull requests were closed unmerged or merged elsewhere)',
+  none: 'it is closed without a merged pull request'
+};
+
+// Why a closed dependency may not have delivered its work, or null when merged work closed it. The verdict is
+// reconcile's own audit. The list of merged pull requests is read only when the closing event alone does not show a
+// merge (reconcile closes tasks by hand after their pull request merged), and once for all dependencies.
+// A story or milestone is closed by roll-up and never by a pull request, so only "not planned" is said about it.
+function closureConcern(host, number, found, mergedInfo) {
+  if (/\/pull\/\d+/.test(String(found.url || ''))) return 'it is a pull request that was closed without being merged';
+  const unchecked = why => `whether its work was merged could not be checked${why ? ` (${why})` : ''}`;
+  let base;
+  try {
+    base = host.defaultBranch();
+  } catch (err) {
+    return unchecked(String(err.message).split('\n')[0]);
+  }
+  let detail = closureDetail(host, number, base);
+  if (detail.kind === 'merged') return null;
+  if (detail.stateReason === 'not_planned') return 'it was closed as not planned';
+  if (detail.kind === 'unknown') return unchecked('its closing history could not be read');
+  if (['story', 'milestone'].includes(issueType(found))) return null;
+  const merged = mergedInfo(base);
+  if (merged.error) return unchecked(merged.error);
+  detail = closureDetail(host, number, base, merged.times.get(number));
+  if (detail.kind === 'merged') return null;
+  return detail.kind === 'unknown' ? unchecked('its closing history could not be read') : CLOSURE_REASONS[detail.kind];
+}
+
+// Warnings only: a closed dependency never blocks a start. Advice must not fail it either.
+function closedDependencyWarnings(host, closed) {
+  let cache = null;
+  const mergedInfo = base => {
+    if (!cache) {
+      try {
+        cache = { times: mergeTimes(host.listMergedPrs(base)) };
+      } catch (err) {
+        cache = { error: String(err.message).split('\n')[0] };
+      }
+    }
+    return cache;
+  };
+  const warnings = [];
+  for (const { number, found } of closed) {
+    const concern = closureConcern(host, number, found, mergedInfo);
+    if (concern) warnings.push(`dependency #${number} (Depends-On) is closed, but ${concern}; the new branch may lack the work this task expects`);
+  }
+  return warnings;
 }
 
 // Adds facts to a worker's record (for example the session it runs in).
@@ -163,7 +221,7 @@ function unlinkDependencies(dir, names) {
 
 function startWorker({ cwd, issue, title, base, home, host, maxWorkers = DEFAULT_MAX_WORKERS, linkFromMain = [] }) {
   const found = host ? assertTaskIssue(host, issue) : null;
-  if (found) assertDependenciesClosed(host, found, issue);
+  const closed = found ? assertDependenciesClosed(host, found, issue) : [];
   const existing = listWorkers(cwd);
   if (existing.some(w => w.issue === issue)) throw new Error(`worker for #${issue} already exists`);
   if (existing.length >= maxWorkers) {
@@ -187,8 +245,8 @@ function startWorker({ cwd, issue, title, base, home, host, maxWorkers = DEFAULT
   const rdir = recordDir(cwd);
   fs.mkdirSync(rdir, { recursive: true });
   fs.writeFileSync(path.join(rdir, `worker-${issue}.json`), JSON.stringify(record, null, 2));
-  const warning = dependencyWarning(cwd, dir, linkFromMain);
-  return warning ? { ...record, warnings: [warning] } : record;
+  const warnings = [...closedDependencyWarnings(host, closed), dependencyWarning(cwd, dir, linkFromMain)].filter(Boolean);
+  return warnings.length ? { ...record, warnings } : record;
 }
 
 const gitTry = (cwd, args) => {
