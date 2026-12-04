@@ -56,6 +56,9 @@ function assertTaskIssue(host, issue) {
   return found;
 }
 
+// The first line of whatever a host threw: not every throw is an Error, and the result is never empty.
+const firstLine = err => String((err && err.message) || err || '').split(/[\r\n]/)[0] || 'unknown error';
+
 // A task must not start while an issue on its "Depends-On:" line is open: its branch would be cut from a base that
 // lacks that work. The line is read from the Harness section (the whole body of a hand-written issue without one),
 // with the same parser `status` uses. A dependency that cannot be read is a refusal too, never a pass.
@@ -75,7 +78,7 @@ function assertDependenciesClosed(host, task, issue) {
       if (found) state = found.state;
       else why = 'not found';
     } catch (err) {
-      why = String(err.message).split('\n')[0];
+      why = firstLine(err);
     }
     if (state === 'open') open.push(`#${n}`);
     // "merged" is how gh answers when the number is a merged pull request: that work is in
@@ -107,7 +110,7 @@ function closureConcern(host, number, found, mergedInfo) {
   try {
     base = host.defaultBranch();
   } catch (err) {
-    return unchecked(String(err.message).split('\n')[0]);
+    return unchecked(firstLine(err));
   }
   let detail = closureDetail(host, number, base);
   if (detail.kind === 'merged') return null;
@@ -116,7 +119,9 @@ function closureConcern(host, number, found, mergedInfo) {
   if (['story', 'milestone'].includes(issueType(found))) return null;
   const merged = mergedInfo(base);
   if (merged.error) return unchecked(merged.error);
-  detail = closureDetail(host, number, base, merged.times.get(number));
+  // Without a merged pull request that names it the audit would get the same inputs, so the host is not asked again.
+  const mergedAt = merged.times.get(number);
+  if (mergedAt !== undefined) detail = closureDetail(host, number, base, mergedAt);
   if (detail.kind === 'merged') return null;
   return detail.kind === 'unknown' ? unchecked('its closing history could not be read') : CLOSURE_REASONS[detail.kind];
 }
@@ -129,7 +134,7 @@ function closedDependencyWarnings(host, closed) {
       try {
         cache = { times: mergeTimes(host.listMergedPrs(base)) };
       } catch (err) {
-        cache = { error: String(err.message).split('\n')[0] };
+        cache = { error: firstLine(err) };
       }
     }
     return cache;

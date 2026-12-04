@@ -452,6 +452,30 @@ test('when the closure cannot be determined the warning says it could not be che
   }
 });
 
+test('the closing history is asked only once when no merged pull request names the dependency', () => {
+  const calls = { closers: 0, comments: 0 };
+  const host = closureHost([dep(3), task(10, harness('#3'))], {}, {
+    issueClosers: () => { calls.closers += 1; return closers(); },
+    listComments: () => { calls.comments += 1; return []; }
+  });
+  assert.match(startTen(host).warnings[0], /closed without a merged pull request/);
+  assert.deepStrictEqual(calls, { closers: 1, comments: 1 });
+});
+
+test('a host that throws something other than an Error still only warns, and a CR never ends up in the reason', () => {
+  const nothing = () => { throw undefined; };
+  const empty = () => { throw null; };
+  for (const over of [{ defaultBranch: nothing }, { listMergedPrs: nothing }, { listMergedPrs: empty }, { issueClosers: nothing }]) {
+    const w = startTen(closureHost([dep(3), task(10, harness('#3'))], { 3: closers() }, over));
+    assert.strictEqual(w.warnings.length, 1);
+    assert.match(w.warnings[0], /dependency #3 .*could not be checked/);
+  }
+  const crlf = startTen(closureHost([dep(3), task(10, harness('#3'))], { 3: closers() },
+    { listMergedPrs: () => { throw new Error('HTTP 502\r\nmore detail'); } }));
+  assert.match(crlf.warnings[0], /\(HTTP 502\)/);
+  assert.ok(!/\r|more detail/.test(crlf.warnings[0]));
+});
+
 test('a story or milestone dependency is closed by roll-up: only not planned is warned about', () => {
   const story = n => ({ ...issue(n, 'story', 'closed'), body: '' });
   const host = closureHost([story(3), story(4), task(10, harness('#3, #4'))], { 3: closers(), 4: closers({ stateReason: 'not_planned' }) });
