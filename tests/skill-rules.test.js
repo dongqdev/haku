@@ -198,3 +198,10 @@ test('worker step 2: a behaviour change outside the criteria is proposed, not im
     /If you implemented one anyway, say so at the top of your final report/
   ]);
 });
+
+test('build step 6: installing in the verification worktree must not modify tracked files', () => {
+  guarded('skills/build/SKILL.md', loopStep(6, '\n7. **'), [
+    /install the dependencies the tests need without modifying tracked files \(for example `npm ci`\)/,
+    /A T1 pass on a task is also refused unless that commit contains the merge commit of the merged pull request that closed the task/
+  ]);
+});

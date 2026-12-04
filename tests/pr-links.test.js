@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const { createGitHubHost } = require('../scripts/lib/github-host');
 
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
 const build = read('skills/build/SKILL.md');
@@ -36,4 +37,16 @@ test('setup gives the setup pull request\'s full address and whether it can be m
   assert.match(finish, /give its full address \(`gh pr view <n> --json url --jq \.url`\) in the body/);
   assert.match(finish, /never inside a code block or only as `#<n>`/);
   assert.match(finish, /whether the checks passed and whether it can be merged now/);
+});
+
+test('the merged pull request list carries each merge commit, null when the host gives none', () => {
+  const node = (number, mergeCommit) => ({ number, body: '', headRefName: 'x', headRefOid: 'h', mergedAt: 'x', mergeCommit, closingIssuesReferences: { pageInfo: { hasNextPage: false }, nodes: [] } });
+  const queries = [];
+  const exec = (bin, args) => {
+    queries.push(args.join(' '));
+    return JSON.stringify({ data: { repository: { pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [node(1, { oid: 'abc' }), node(2, null)] } } } });
+  };
+  const prs = createGitHubHost({ repo: 'o/r', exec }).listMergedPrs('main');
+  assert.deepStrictEqual(prs.map(p => p.mergeCommit), ['abc', null]);
+  assert.match(queries[0], /mergeCommit\{oid\}/);
 });

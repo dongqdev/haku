@@ -76,6 +76,34 @@ function mergeTimes(prs) {
   return times;
 }
 
+// Parent number -> the issues whose "Parent:" line names it.
+function childIndex(issues) {
+  const children = new Map();
+  for (const issue of issues) {
+    const parent = parentOf(issue);
+    if (parent === null) continue;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(issue);
+  }
+  return children;
+}
+
+// Every task under an issue: those with its Parent line, those only its Children checklist names, and the tasks of
+// milestones below it (a milestone closed by hand must not hide what is under it).
+function tasksUnder(issue, children, byNumber, seen = new Set()) {
+  if (seen.has(issue.number)) return [];
+  seen.add(issue.number);
+  const below = new Map();
+  for (const k of children.get(issue.number) || []) below.set(k.number, k);
+  for (const n of checklistNumbers(issue)) if (byNumber.has(n)) below.set(n, byNumber.get(n));
+  const tasks = new Map();
+  for (const k of below.values()) {
+    if (issueType(k) === 'task') tasks.set(k.number, k);
+    else for (const t of tasksUnder(k, children, byNumber, seen)) tasks.set(t.number, t);
+  }
+  return [...tasks.values()];
+}
+
 // only / except: lists of issue numbers (or null). Without them everything planned is closed. A left-out item is
 // never planned, so a parent that depends on it is held back by the same guards as an open child.
 function reconcile(host, { apply = false, only = null, except = null } = {}) {
@@ -120,13 +148,7 @@ function reconcile(host, { apply = false, only = null, except = null } = {}) {
     if (!linked) warnings.push({ kind: 'pr-without-issue', pr: pr.number });
   }
 
-  const children = new Map();
-  for (const issue of issues) {
-    const parent = parentOf(issue);
-    if (parent === null) continue;
-    if (!children.has(parent)) children.set(parent, []);
-    children.get(parent).push(issue);
-  }
+  const children = childIndex(issues);
 
   const byNumber = new Map(issues.map(i => [i.number, i]));
   // Parents held back by the checklist guard. The loop below runs until nothing changes, so a hold is only
@@ -138,21 +160,6 @@ function reconcile(host, { apply = false, only = null, except = null } = {}) {
   const closureOf = issue => {
     if (!closures.has(issue.number)) closures.set(issue.number, auditClosure(host, issue.number, base, mergedAt.get(issue.number)));
     return closures.get(issue.number);
-  };
-  // Every task under an issue: those with its Parent line, those only its Children checklist names, and the tasks of
-  // milestones below it (a milestone closed by hand must not hide what is under it).
-  const tasksUnder = (issue, seen = new Set()) => {
-    if (seen.has(issue.number)) return [];
-    seen.add(issue.number);
-    const below = new Map();
-    for (const k of children.get(issue.number) || []) below.set(k.number, k);
-    for (const n of checklistNumbers(issue)) if (byNumber.has(n)) below.set(n, byNumber.get(n));
-    const tasks = new Map();
-    for (const k of below.values()) {
-      if (issueType(k) === 'task') tasks.set(k.number, k);
-      else for (const t of tasksUnder(k, seen)) tasks.set(t.number, t);
-    }
-    return [...tasks.values()];
   };
   let changed = true;
   while (changed) {
@@ -181,12 +188,12 @@ function reconcile(host, { apply = false, only = null, except = null } = {}) {
       // Every task under it must have been closed by merged work (or on purpose, on record). A hand-closed task
       // would otherwise make the story look finished although nothing was built.
       // A task under a milestone that was closed by hand may still be open: the parent is not finished either.
-      const stillOpen = tasksUnder(issue).filter(t => !isDone(t));
+      const stillOpen = tasksUnder(issue, children, byNumber).filter(t => !isDone(t));
       if (stillOpen.length) {
         holds.set(issue.number, { kind: 'child-not-done', issue: issue.number, children: stillOpen.map(t => t.number) });
         continue;
       }
-      const unverified = tasksUnder(issue).filter(k => k.state === 'closed' && !['merged', 'accepted'].includes(closureOf(k)));
+      const unverified = tasksUnder(issue, children, byNumber).filter(k => k.state === 'closed' && !['merged', 'accepted'].includes(closureOf(k)));
       if (unverified.length) {
         const states = Object.fromEntries(unverified.map(k => [k.number, closureOf(k)]));
         const incomplete = unverified.some(k => states[k.number] === 'unknown');
@@ -254,4 +261,4 @@ function acceptClosedTask(host, number, reason) {
   host.commentIssue(number, `${ACCEPTED_CLOSE_MARKER}\nClosed on purpose, without a merged pull request: ${String(reason).trim()}`);
 }
 
-module.exports = { reconcile, describeWarning, acceptClosedTask, closureDetail, mergeTimes };
+module.exports = { reconcile, describeWarning, acceptClosedTask, closureDetail, mergeTimes, childIndex, tasksUnder };

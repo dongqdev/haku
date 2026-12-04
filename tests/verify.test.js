@@ -139,7 +139,7 @@ test('a real `npm test` profile runs and its test count is read (covers the Wind
 
 // ---- verification evidence: `verify` stores what it ran, `verify-record` asks for it ----
 
-const { recordVerification } = require('../scripts/lib/evidence');
+const { recordVerification, lazyHost } = require('../scripts/lib/evidence');
 const { tailOutput } = require('../scripts/lib/output-tail');
 
 const head = repo => sh(repo, 'rev-parse', 'HEAD').trim();
@@ -354,6 +354,168 @@ test('a squash-merged task branch tip is refused, the merge commit is accepted',
   refused(repo, { sha: tip }, /not on origin\/main/);
   assert.strictEqual(run(repo).evidence, true);
   assert.strictEqual(record(repo, { sha: mergeSha }).posted.length, 1);
+});
+
+// ---- a T1 pass contains the work of the issue it is recorded on ----
+
+// A task issue and what the host says about the merged pull requests and the closing of issues.
+function hostFor({ issue, prs = [], issues = [], closers = {}, comments = [], over = {} }) {
+  const posted = [];
+  return {
+    posted,
+    getIssue: () => issue,
+    commentIssue: (n, text) => posted.push(text),
+    defaultBranch: () => 'main',
+    listMergedPrs: () => prs,
+    listIssues: () => issues,
+    listComments: () => comments,
+    issueClosers: n => closers[n] || { state: 'closed', repo: 'o/r', closedAt: '2026-01-02T00:00:00Z', reopenedAt: null, stateReason: 'completed', closedBy: { type: 'none' }, prs: [] },
+    ...over
+  };
+}
+
+const issueOf = (number, type, { state = 'closed', body = '' } = {}) => ({ number, state, body, labels: [{ name: 'haku' }, { name: `type:${type}` }] });
+const mergedAs = (number, issue, mergeCommit, mergedAt = '2026-01-01T00:00:00Z') => ({ number, body: `Closes #${issue}`, headRefName: 'x', closingIssues: [issue], mergeCommit, mergedAt });
+const closedByPr = number => ({ state: 'closed', repo: 'o/r', closedAt: '2026-01-01T00:00:00Z', reopenedAt: null, stateReason: 'completed', closedBy: { type: 'pr', number, merged: true, base: 'main', repo: 'o/r' }, prs: [] });
+
+// Two commits arrive on origin's main one after the other; only the first one is verified when `at` says so.
+function twoMerges() {
+  const repo = evidenceRepo();
+  merged(repo);
+  const first = head(repo);
+  write(repo, 'src.js', 'second');
+  commit(repo);
+  merged(repo);
+  const second = head(repo);
+  const verifyAt = sha => {
+    sh(repo, 'checkout', '-q', '--detach', sha);
+    assert.strictEqual(run(repo).evidence, true);
+  };
+  return { repo, first, second, verifyAt };
+}
+
+const pass = (repo, host, sha) => recordVerification({ host, cwd: repo, issue: 1, kind: 'T1', status: 'pass', sha });
+const rejects = (repo, host, sha, pattern) => {
+  assert.throws(() => pass(repo, host, sha), err => {
+    assert.match(err.message, pattern);
+    assert.match(err.message, /issues\.js verify --profile .*--cwd/);
+    return true;
+  });
+  assert.deepStrictEqual(host.posted, []);
+};
+
+test('a task T1 pass needs the merge commit of its pull request in the recorded sha', () => {
+  const { repo, first, second, verifyAt } = twoMerges();
+  const host = () => hostFor({ issue: issueOf(1, 'task'), prs: [mergedAs(9, 1, second)], closers: { 1: closedByPr(9) } });
+  // a stale commit from before the merge, or the merge commit of another task
+  verifyAt(first);
+  rejects(repo, host(), first, new RegExp(`does not contain ${second}.*pull request #9`));
+  verifyAt(second);
+  const equal = host();
+  pass(repo, equal, second);
+  assert.strictEqual(equal.posted.length, 1);
+});
+
+test('a later commit that contains the merge commit is accepted', () => {
+  const { repo, first, second, verifyAt } = twoMerges();
+  verifyAt(second);
+  const host = hostFor({ issue: issueOf(1, 'task'), prs: [mergedAs(9, 1, first)], closers: { 1: closedByPr(9) } });
+  pass(repo, host, second);
+  assert.strictEqual(host.posted.length, 1);
+});
+
+test('the newest merge of a task decides, whatever order the list came in', () => {
+  const { repo, first, second, verifyAt } = twoMerges();
+  verifyAt(first);
+  const prs = [mergedAs(12, 1, first, '2026-01-01T00:00:00Z'), mergedAs(10, 1, second, '2026-01-01T06:00:00Z')];
+  for (const list of [prs, [...prs].reverse()]) {
+    rejects(repo, hostFor({ issue: issueOf(1, 'task', { state: 'open' }), prs: list }), first, /pull request #10/);
+  }
+});
+
+test('a merged pull request is enough while the issue still shows as open', () => {
+  const { repo, second, verifyAt } = twoMerges();
+  verifyAt(second);
+  const host = hostFor({ issue: issueOf(1, 'task', { state: 'open' }), prs: [mergedAs(9, 1, second)], over: { issueClosers: () => assert.fail('not asked for an open issue') } });
+  pass(repo, host, second);
+  assert.strictEqual(host.posted.length, 1);
+});
+
+test('a task closed by hand after its merge (as reconcile does) is accepted', () => {
+  const { repo, second, verifyAt } = twoMerges();
+  verifyAt(second);
+  const host = hostFor({ issue: issueOf(1, 'task'), prs: [mergedAs(9, 1, second)] });
+  pass(repo, host, second);
+  assert.strictEqual(host.posted.length, 1);
+});
+
+test('a task T1 pass is refused when no merged pull request can be confirmed', () => {
+  const { repo, second, verifyAt } = twoMerges();
+  verifyAt(second);
+  const task = issueOf(1, 'task');
+  const down = () => { throw new Error('HTTP 502\nmore'); };
+  rejects(repo, hostFor({ issue: task, prs: [mergedAs(9, 2, second)] }), second, /no merged pull request into main closes issue #1.*retry/);
+  rejects(repo, hostFor({ issue: task, over: { listMergedPrs: down } }), second, /could not be confirmed: HTTP 502.*retry/);
+  rejects(repo, hostFor({ issue: task, over: { defaultBranch: down } }), second, /could not be confirmed: HTTP 502/);
+  rejects(repo, hostFor({ issue: task, prs: [mergedAs(9, 1, second)], over: { issueClosers: down } }), second, /#1 is closed.*unknown.*retry/);
+  rejects(repo, hostFor({ issue: task, prs: [mergedAs(9, 1, null)], closers: { 1: closedByPr(9) } }), second, /merge commit of pull request #9.*retry/);
+  rejects(repo, hostFor({ issue: task, prs: [mergedAs(9, 1, 'f'.repeat(40))], closers: { 1: closedByPr(9) } }), second, /does not contain/);
+  // reopened after the merge and closed again by hand: that merge did not close it
+  const reopened = { state: 'closed', repo: 'o/r', closedAt: '2026-01-03T00:00:00Z', reopenedAt: '2026-01-02T00:00:00Z', stateReason: 'completed', closedBy: { type: 'none' }, prs: [] };
+  rejects(repo, hostFor({ issue: task, prs: [mergedAs(9, 1, second)], closers: { 1: reopened } }), second, /#1 is closed.*none/);
+});
+
+test('a task fail record asks the host for nothing but the comment', () => {
+  const posted = [];
+  const host = { commentIssue: (n, text) => posted.push(text) };
+  recordVerification({ host, cwd: os.tmpdir(), issue: 1, kind: 'T1', status: 'fail' });
+  assert.strictEqual(posted.length, 1);
+});
+
+test('a story or milestone T1 pass contains the merge commits of its closed tasks', () => {
+  const { repo, first, second, verifyAt } = twoMerges();
+  for (const type of ['story', 'milestone']) {
+    const parent = issueOf(1, type, { state: 'open', body: '## Children\n- [ ] #2 m\n' });
+    // #2 is a milestone found by the checklist, #3 its task found by the Parent line
+    const issues = [parent, issueOf(2, 'milestone'), issueOf(3, 'task', { body: 'Parent: #2' })];
+    const host = () => hostFor({ issue: parent, issues, prs: [mergedAs(9, 3, second)] });
+    verifyAt(first);
+    rejects(repo, host(), first, new RegExp(`does not contain ${second}.*#3`));
+    verifyAt(second);
+    const ok = host();
+    pass(repo, ok, second);
+    assert.strictEqual(ok.posted.length, 1, type);
+  }
+});
+
+test('a story whose closed tasks cannot be determined is recorded as before', () => {
+  const { repo, first, second, verifyAt } = twoMerges();
+  verifyAt(first);
+  const story = issueOf(1, 'story');
+  const issues = [story, issueOf(3, 'task', { body: 'Parent: #1' }), issueOf(4, 'task', { state: 'open', body: 'Parent: #1' })];
+  const down = () => { throw new Error('HTTP 502'); };
+  const cases = {
+    'no children': {},
+    'issue list unreadable': { over: { listIssues: down } },
+    'pull request list unreadable': { issues, over: { listMergedPrs: down } },
+    'no merged pull request (closed on purpose)': { issues },
+    'no merge commit given': { issues, prs: [mergedAs(9, 3, null)] },
+    'the only later merge belongs to an open task': { issues, prs: [mergedAs(9, 4, second)] }
+  };
+  for (const [name, fields] of Object.entries(cases)) {
+    const host = hostFor({ issue: story, ...fields });
+    pass(repo, host, first);
+    assert.strictEqual(host.posted.length, 1, name);
+  }
+});
+
+test('the host of verify-record is made once, and only when it is asked for something', () => {
+  let made = 0;
+  const host = lazyHost(() => { made += 1; return { getIssue: n => `issue ${n}`, defaultBranch: () => 'main' }; });
+  assert.strictEqual(made, 0);
+  assert.strictEqual(host.getIssue(4), 'issue 4');
+  assert.strictEqual(host.defaultBranch(), 'main');
+  assert.strictEqual(made, 1);
 });
 
 test('without origin/HEAD the remote branch of the stored base is used', () => {
