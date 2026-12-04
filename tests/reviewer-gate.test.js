@@ -52,13 +52,12 @@ test('reviewer: the last section is the one-line verdict with LGTM and NACK word
   const r = reviewer();
   assert.ok(r.includes('## 판정'));
   assert.ok(r.indexOf('## 지적 요약') < r.indexOf('## 판정'));
-  assert.ok(r.includes('`🐶 LGTM - 심각 0 / 보통 N / 낮음 N`'));
-  assert.ok(r.includes('`🐶 NACK - 심각 N건`'));
+  assert.ok(r.includes('`LGTM - 심각 0 / 보통 N / 낮음 N`'));
+  assert.ok(r.includes('`NACK - 심각 N건`'));
   assert.match(r, /Only 보통 or 낮음 findings still means LGTM; the merge decision stays with the user/);
-  assert.match(r, /The dog emoji 🐶 is explicitly allowed in this line \(the user allows it; it overrides any general avoid-emoji habit\)/);
-  assert.match(r, /If you cannot print the emoji, still print the LGTM or NACK line/);
+  assert.doesNotMatch(r, /emoji/i);
   // mutation: a copy without the verdict section must fail the same check
-  const has = t => t.includes('## 판정') && t.indexOf('## 지적 요약') < t.indexOf('## 판정') && t.includes('🐶 LGTM') && t.includes('🐶 NACK');
+  const has = t => t.includes('## 판정') && t.indexOf('## 지적 요약') < t.indexOf('## 판정') && t.includes('`LGTM - ') && t.includes('`NACK - ');
   assert.ok(has(r));
   assert.ok(!has(r.replace(/^- `## 판정`.*$/m, '')));
 });
@@ -66,7 +65,8 @@ test('reviewer: the last section is the one-line verdict with LGTM and NACK word
 test('build gate (f): the merge message carries the verdict line and (d) still decides', () => {
   const s = step4();
   assert.match(s, /the reviewer's `## 판정` line on its own line/);
-  assert.match(s, /shown as the reviewer wrote it, with 🐶 at the start \(add the emoji if the reviewer left it out\)/);
+  assert.match(s, /shown as the reviewer wrote it\./);
+  assert.doesNotMatch(s, /emoji/i);
   assert.match(s, /on its own line right under the art, which comes after the review-result line \(so the order is: the pull request address and state line, the review-result line, the art, the verdict line\)/);
   assert.doesNotMatch(s, /second line/);
   assert.match(s, /a NACK is checked per \(c\) and blocks only when verified per \(d\)/);
@@ -80,13 +80,13 @@ const gateProblems = build => {
   const m6 = build.match(/^6\. \*\*After the merge:\*\*[\s\S]*?(?=^7\. )/m);
   if (!m4 || !m6) return ['step 4 or 6 missing'];
   const s = m4[0];
-  if (!/scripts\/banner\.js" "LGTM!!!"`[^\n]*when the reviewer's 심각 count is 0/.test(s)) problems.push('(f) LGTM!!! call');
+  if (!/scripts\/banner\.js" "LGTM"`[^\n]*when the reviewer's 심각 count is 0/.test(s)) problems.push('(f) LGTM call');
   if (!/scripts\/banner\.js" "NACK"`[^\n]*when it is 1 or more/.test(s)) problems.push('(f) NACK call');
   if (!/still show the reviewer's art and explain in words/.test(s)) problems.push('(f) disagree rule');
   if (!/exactly as it is inside a ```text code block, keeping the leading spaces, never as plain text; if banner\.js fails, show nothing for the art and still show the verdict line/.test(s)) problems.push('(f) code block and failure wording');
   if (!(s.indexOf('Right above the verdict line show the verdict art') > s.indexOf('the review-result line'))) problems.push('(f) art above verdict');
   if (!(s.indexOf('the art, the verdict line') > s.indexOf('which comes after the review-result line'))) problems.push('(f) order');
-  if (!/banner\.js" "MERGED!"`[^\n]*once, printed exactly as it is inside a ```text code block, keeping the leading spaces, never as plain text; if banner\.js fails, skip the art/.test(m6[0])) problems.push('(6) MERGED call');
+  if (!/banner\.js" "MERGED"`[^\n]*once, printed exactly as it is inside a ```text code block, keeping the leading spaces, never as plain text; if banner\.js fails, skip the art/.test(m6[0])) problems.push('(6) MERGED call');
   if (/as the first line show/.test(m6[0]) || !/first, show the output/.test(m6[0])) problems.push('(6) first wording');
   if (build.includes('## Verdict and merge art')) problems.push('old section present');
   return problems;
@@ -98,12 +98,14 @@ test('build: verdict and merge arts come from banner.js, named in (f) and step (
 
 test('mutation: (f) or (6) with another word after banner.js fails the check', () => {
   const b = read('skills/build/SKILL.md');
-  for (const w of ['NACK', 'LGTM!!!', 'MERGED!']) {
+  for (const w of ['NACK', 'LGTM', 'MERGED']) {
     const broken = b.replace('banner.js" "' + w + '"', 'banner.js" "X"');
     assert.notStrictEqual(broken, b, w);
     assert.ok(gateProblems(broken).length > 0, w);
   }
-  assert.ok(gateProblems(b.replace('if banner.js fails, show nothing for the art', '')).length > 0);
+  const silent = b.replace('if banner.js fails, show nothing for the art', '');
+  assert.notStrictEqual(silent, b);
+  assert.ok(gateProblems(silent).length > 0);
 });
 
 test('reviewer: severity words, evidence marks, cap and the empty answer', () => {
