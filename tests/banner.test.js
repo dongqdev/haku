@@ -6,9 +6,9 @@ const fs = require('fs');
 const path = require('path');
 
 // Every skill runs scripts/banner.js and prints the output inside a code block (outside one the phone app collapses whitespace and drops backslashes).
-const LABELS = { setup: 'SETUP', sniff: 'SNIFF', plan: 'START PLAN', build: 'BUILD START', retro: 'RETRO', status: 'STATUS', triage: 'TRIAGE' };
+const LABELS = { setup: 'SETUP', sniff: 'SNIFF', plan: 'PLAN', build: 'BUILD', retro: 'RETRO', status: 'STATUS', triage: 'TRIAGE' };
 const SENTENCE = 'inside a ```text code block';
-const TAGLINE = '`🐶 haku - Harness Assistant Keeping Users in the loop`';
+const TAGLINE = '`haku - Harness Assistant Keeping Users in the loop`';
 const skillText = name => fs.readFileSync(path.join(__dirname, '..', 'skills', name, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
 const bannerProblems = (text, name) => {
   const problems = [];
@@ -17,7 +17,7 @@ const bannerProblems = (text, name) => {
   const call = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/banner.js" "' + LABELS[name] + '"';
   if (!sec[1].includes(call)) problems.push('banner.js call with the right label missing');
   if (!sec[1].includes(SENTENCE)) problems.push('sentence about the code block missing');
-  if (!sec[1].includes('`🐶 haku ' + name + '`')) problems.push('fallback line missing');
+  if (!sec[1].includes('`haku ' + name + '`')) problems.push('fallback line missing');
   if (name === 'setup' && !sec[1].includes(TAGLINE)) problems.push('tagline missing');
   if (name === 'setup' && !sec[1].includes('always print the plain line ' + TAGLINE + ' after the art, or after the fallback line when banner.js failed')) problems.push('tagline sentence missing');
   return problems;
@@ -57,6 +57,7 @@ test('plan and build no longer carry pasted art', () => {
     const text = skillText(name);
     assert.doesNotMatch(text, /^ {16}\|/m, name);
     assert.ok(!text.includes('( o_o  )_'), name);
+    assert.ok(!text.includes('> ^ <'), name);
     assert.ok(!text.includes('## Verdict and merge art'), name);
   }
 });
@@ -66,12 +67,12 @@ test('mutation: a plan skill without the code-block sentence fails the banner ch
   const broken = text.replace(SENTENCE, 'somewhere');
   assert.notStrictEqual(broken, text);
   assert.ok(bannerProblems(broken, 'plan').length > 0);
-  assert.ok(bannerProblems(text.replace('"START PLAN"', '"PLAN"'), 'plan').length > 0);
+  assert.ok(bannerProblems(text.replace('"PLAN"', '"START PLAN"'), 'plan').length > 0);
 });
 
 test('the worker prints a one-line PR banner', () => {
   const worker = fs.readFileSync(path.join(__dirname, '..', 'agents', 'worker.md'), 'utf8').replace(/\r\n/g, '\n');
-  assert.ok(worker.includes('`🐶 haku PR ready #N`'));
+  assert.ok(worker.includes('`haku PR ready #N`'));
   assert.ok(!worker.includes('( o w o )'));
 });
 
@@ -81,7 +82,28 @@ test('no ASCII face is left in any skill or the worker', () => {
   }
 });
 
-test('the reviewer keeps its one-line dog form', () => {
+test('the reviewer verdict lines start with the verdict word', () => {
   const reviewer = fs.readFileSync(path.join(__dirname, '..', 'agents', 'reviewer.md'), 'utf8').replace(/\r\n/g, '\n');
-  assert.ok(reviewer.includes('🐶 LGTM') && reviewer.includes('🐶 NACK'));
+  assert.ok(reviewer.includes('`LGTM - 심각 0') && reviewer.includes('`NACK - 심각'));
+});
+
+// The dog emoji is built from its code point so that this file does not hold it itself.
+const DOG_EMOJI = String.fromCodePoint(0x1F436);
+const SCANNED = ['skills', 'agents', 'scripts', 'tests'];
+const filesUnder = dir => fs.readdirSync(path.join(__dirname, '..', dir), { withFileTypes: true })
+  .flatMap(e => (e.isDirectory() ? filesUnder(dir + '/' + e.name) : [dir + '/' + e.name]));
+const readRepo = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const dogFiles = (files, read) => files.filter(f => read(f).includes(DOG_EMOJI));
+
+test('no dog emoji is left in skills, agents, scripts or tests', () => {
+  const files = SCANNED.flatMap(filesUnder);
+  for (const f of ['skills/setup/SKILL.md', 'agents/worker.md', 'scripts/lib/version-check.js', 'tests/banner.test.js']) {
+    assert.ok(files.includes(f), f);
+  }
+  assert.deepStrictEqual(dogFiles(files, readRepo), []);
+});
+
+test('mutation: a copy of a file with the dog emoji is reported by the scan', () => {
+  const read = f => readRepo(f) + (f === 'agents/worker.md' ? DOG_EMOJI : '');
+  assert.deepStrictEqual(dogFiles(['agents/reviewer.md', 'agents/worker.md'], read), ['agents/worker.md']);
 });

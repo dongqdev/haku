@@ -15,7 +15,7 @@ Ask the user to decide only through a choice question (AskUserQuestion), never i
 
 ## Banner
 
-At the start, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/banner.js" "SNIFF"` once and print its output exactly as it is, inside a ```text code block, keeping the leading spaces (outside a code block the app collapses spaces and drops backslashes, so never print it as plain text). If the command fails, print the one line `🐶 haku sniff` instead and carry on.
+At the start, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/banner.js" "SNIFF"` once and print its output exactly as it is, inside a ```text code block, keeping the leading spaces (outside a code block the app collapses spaces and drops backslashes, so never print it as plain text). If the command fails, print the one line `haku sniff` instead and carry on.
 
 ## 1. Find the facts yourself
 

@@ -15,7 +15,7 @@ Every choice you put to the user goes through a choice question (AskUserQuestion
 
 ## Banner
 
-At the start, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/banner.js" "RETRO"` once and print its output exactly as it is, inside a ```text code block, keeping the leading spaces (outside a code block the app collapses spaces and drops backslashes, so never print it as plain text). If the command fails, print the one line `🐶 haku retro` instead and carry on.
+At the start, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/banner.js" "RETRO"` once and print its output exactly as it is, inside a ```text code block, keeping the leading spaces (outside a code block the app collapses spaces and drops backslashes, so never print it as plain text). If the command fails, print the one line `haku retro` instead and carry on.
 
 ## 1. Gather
 
