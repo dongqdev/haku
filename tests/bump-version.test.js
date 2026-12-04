@@ -109,11 +109,13 @@ const uncommitted = {
   deleted: repo => fs.rmSync(path.join(repo, 'skills/build/SKILL.md'))
 };
 
+const raisedFor = files => `[version] 0.2.0 (base) -> 0.2.1: raised only for uncommitted files: ${files}`;
+
 for (const [kind, change] of Object.entries(uncommitted)) {
   test(`an uncommitted shipped change raises the version: ${kind}`, () => {
     const repo = branchRepo();
     change(repo);
-    assert.strictEqual(bump(repo), '[version] 0.2.0 (base) -> 0.2.1');
+    assert.strictEqual(bump(repo), raisedFor(kind === 'untracked' ? 'skills/new/SKILL.md' : 'skills/build/SKILL.md'));
     assert.deepStrictEqual(versions(repo), ['0.2.1', '0.2.1']);
   });
 }
@@ -153,7 +155,7 @@ test('untracked exempt files stay exempt from a subdirectory and with non-ASCII 
   write(repo, 'tests/' + String.fromCodePoint(0xD55C) + '.test.js', 'new');
   assertNotRaised(bump(repo, 'tests'), '0.2.0', /no shipped file/, /commit them/);
   write(repo, 'skills/new/SKILL.md', 'new');
-  assert.strictEqual(bump(repo, 'tests'), '[version] 0.2.0 (base) -> 0.2.1');
+  assert.strictEqual(bump(repo, 'tests'), raisedFor('skills/new/SKILL.md'));
 });
 
 test('not raised: the version already beats the base', () => {
@@ -181,4 +183,43 @@ test('not raised: a version behind the base with no shipped change asks for the 
   git(repo, 'commit', '-q', '-m', 'base moves on');
   git(repo, 'checkout', '-q', 'pr');
   assertNotRaised(bump(repo), '0.1.0', /lower than the base/, /merge main/);
+});
+
+test('untracked files under .haku/ and .claude/ do not raise the version', () => {
+  const repo = branchRepo();
+  write(repo, '.haku/drafts/plan.md', 'draft');
+  write(repo, '.claude/settings.local.json', '{}');
+  assertNotRaised(bump(repo, 'tests'), '0.2.0', /no shipped files changed/, /after changing a shipped file/);
+  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0']);
+  write(repo, 'skills/.claude/notes.md', 'shipped');
+  write(repo, '.claude-extra/x.js', 'shipped');
+  assert.strictEqual(bump(repo), raisedFor('.claude-extra/x.js, skills/.claude/notes.md'));
+});
+
+test('a tracked change under .haku/ still raises the version, committed or not', () => {
+  const repo = branchRepo();
+  write(repo, '.haku/config.json', '{}');
+  git(repo, 'add', '-f', '.haku/config.json');
+  assert.strictEqual(bump(repo), raisedFor('.haku/config.json'));
+  git(repo, 'checkout', '-q', 'HEAD', '--', '.claude-plugin');
+  git(repo, 'commit', '-q', '-m', 'config');
+  assert.strictEqual(bump(repo), '[version] 0.2.0 (base) -> 0.2.1');
+});
+
+test('only a few uncommitted files are named, each once, and exempt ones are not', () => {
+  const repo = branchRepo();
+  for (const n of [1, 2, 3, 4, 5]) write(repo, `skills/s${n}.md`, 'new');
+  write(repo, 'tests/b.test.js', 'new');
+  git(repo, 'add', 'skills/s1.md');
+  write(repo, 'skills/s1.md', 'edited again');
+  assert.strictEqual(bump(repo), raisedFor('skills/s1.md, skills/s2.md, skills/s3.md and 2 more'));
+});
+
+test('a bump that committed changes already require does not list uncommitted files', () => {
+  const repo = branchRepo();
+  write(repo, 'skills/build/SKILL.md', 'changed');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'change');
+  write(repo, 'skills/new/SKILL.md', 'new');
+  assert.strictEqual(bump(repo), '[version] 0.2.0 (base) -> 0.2.1');
 });

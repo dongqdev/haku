@@ -3,13 +3,14 @@
 
 // Usage: bump-version.js [base-ref]   (default origin/main; run in a checkout that has <base-ref>)
 // Sets plugin.json and marketplace.json to the base's patch + 1 when shipped files changed (committed,
-// staged, unstaged or untracked and not ignored) and the version does not already beat the base. When it
-// does not raise the version it says why and what to do next, on the same single line.
+// staged, unstaged or untracked and not ignored; untracked files under .haku/ and .claude/ do not count)
+// and the version does not already beat the base. The single output line says why the version was not
+// raised and what to do next, or names the files when only uncommitted ones made it rise.
 // Safe to run again after a rebase: it never lowers or double-bumps.
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { targetVersion, notRaisedReason } = require('./lib/version-check');
+const { targetVersion, notRaisedReason, uncommittedOnlyNote } = require('./lib/version-check');
 
 const git = (...args) => {
   const r = spawnSync('git', args, { encoding: 'utf8' });
@@ -17,12 +18,16 @@ const git = (...args) => {
   return r.stdout;
 };
 
-// NUL-separated names relative to the repository root, so that a subdirectory or a non-ASCII name changes nothing.
+// Untracked files here are haku's own drafts and the tool's local folders, not something about to ship.
+const LOCAL_FOLDERS = /^\.(?:haku|claude)\//;
+
+// For the uncommitted files only: NUL-separated names relative to the repository root, so that running from a
+// subdirectory or a non-ASCII name changes nothing there. The committed diff in main() does not use -z.
 const names = (...args) => git('-c', 'diff.relative=false', ...args).split('\0').filter(Boolean);
 const uncommitted = () => [
   ...names('diff', '--name-only', '--no-renames', '-z', '--cached'),
   ...names('diff', '--name-only', '--no-renames', '-z'),
-  ...names('ls-files', '--others', '--exclude-standard', '--full-name', '-z', '--', ':/')
+  ...names('ls-files', '--others', '--exclude-standard', '--full-name', '-z', '--', ':/').filter(f => !LOCAL_FOLDERS.test(f))
 ];
 
 // Replace only the version value so the files keep their formatting.
@@ -50,7 +55,7 @@ function main(base = 'origin/main') {
   setVersion(marketFile, plugin.name, version);
   const note = version === plugin.version
     ? `: not raised, ${notRaisedReason({ changedFiles, uncommittedFiles, base, baseVersion, version })}`
-    : '';
+    : uncommittedOnlyNote({ changedFiles, uncommittedFiles });
   console.log(`[version] ${baseVersion} (base) -> ${version}${note}`);
   return 0;
 }

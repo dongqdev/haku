@@ -66,4 +66,13 @@ function notRaisedReason({ changedFiles, uncommittedFiles, base, baseVersion, ve
   return `${why}; next: ${next}`;
 }
 
-module.exports = { needsBump, compareVersions, manifestProblems, bumpProblems, targetVersion, notRaisedReason };
+// What to add to the line of a raising run: when no committed change asked for it, name the files that did.
+const NAMED = 3;
+function uncommittedOnlyNote({ changedFiles, uncommittedFiles }) {
+  if (needsBump(changedFiles)) return '';
+  const files = [...new Set(uncommittedFiles)].filter(f => needsBump([f])).sort();
+  const more = files.length > NAMED ? ` and ${files.length - NAMED} more` : '';
+  return `: raised only for uncommitted files: ${files.slice(0, NAMED).join(', ')}${more}`;
+}
+
+module.exports = { needsBump, compareVersions, manifestProblems, bumpProblems, targetVersion, notRaisedReason, uncommittedOnlyNote };
