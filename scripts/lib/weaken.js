@@ -99,15 +99,17 @@ function parenGroups(text) {
 }
 
 // Whether the "(...)" at start..end belongs to a path ("app/(auth)/x.ts", "page(1).tsx") rather than being a remark
-// ("src/** (tests excluded)"). Touching a "/" always makes it part of the path: if it holds a space the entry is then
-// reported as unreadable, because cutting it out would leave a different path. Otherwise it has to be glued to text
-// on both sides and hold no space or comma.
-function inPath(text, start, end) {
+// ("src/** (tests excluded)"). With a space inside it is a remark, unless a "/" follows: then the path goes on, and
+// keeping the group gets the entry reported as unreadable instead of turned into a different path. Without a space
+// it is part of the path when it touches a "/", sits inside braces, or is glued to text on both sides (no comma).
+function inPath(text, start, end, inBraces) {
   const before = text[start - 1] || ' ';
   const after = text[end + 1] || ' ';
-  if (before === '/' || after === '/') return true;
+  const group = text.slice(start, end + 1);
+  if (/\s/.test(group)) return after === '/';
+  if (before === '/' || after === '/' || inBraces) return true;
   const glued = c => !/[\s,`'"]/.test(c);
-  return glued(before) && glued(after) && !/[\s,]/.test(text.slice(start, end));
+  return glued(before) && glued(after) && !group.includes(',');
 }
 
 // The comma separated entries of a Scope line, each as written (`raw`) and as a pattern with its remarks blanked out.
@@ -124,7 +126,7 @@ function scopeEntries(text) {
     if (end !== undefined) {
       const group = text.slice(i, end + 1);
       raw += group;
-      pattern += inPath(text, i, end) ? group : ' ';
+      pattern += inPath(text, i, end, depth > 0) ? group : ' ';
       i = end;
       continue;
     }
