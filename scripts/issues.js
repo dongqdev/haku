@@ -8,10 +8,11 @@ const { createGitHubHost } = require('./lib/github-host');
 const { reconcile, describeWarning, acceptClosedTask } = require('./lib/reconcile');
 const { publish } = require('./lib/publish');
 const { verify } = require('./lib/verify');
+const { recordVerification } = require('./lib/evidence');
 const { doneCheck } = require('./lib/done-gate');
 const { startWorker, removeWorker, listWorkers } = require('./lib/worker');
 const { prState } = require('./lib/pr-state');
-const { slugify, stripPrefix, SUMMARY_MARKER, verifiedMarker, baseLabelDefinitions, issueType } = require('./lib/model');
+const { slugify, stripPrefix, SUMMARY_MARKER, baseLabelDefinitions, issueType } = require('./lib/model');
 const { planLabelChange, ensureBaseLabels } = require('./lib/labels');
 const { effectiveWorkerMode, launchGate } = require('./lib/worker-mode');
 const { postResearch, trustedResearch } = require('./lib/research');
@@ -33,7 +34,7 @@ Usage:
   issues.js publish <draft.json> [--apply] [--orchestrator <id>] [--repo <owner/repo>]
   issues.js reconcile [--apply] [--only N,M | --except N,M] [--json] [--repo <owner/repo>]
   issues.js verify --profile <name> --base <ref> [--cwd <dir>] [--json]
-  issues.js verify-record --issue <N> --kind <T1|T2|T3> --status <pass|fail> [--sha <sha>]
+  issues.js verify-record --issue <N> --kind <T1|T2|T3> --status <pass|fail> [--sha <sha>] [--reviewed] [--cwd <dir>]
   issues.js summary --issue <N> --file <summary.md>
   issues.js done-check --issue <N> [--json]
   issues.js worker-start --issue <N> --title <text> --base <branch> [--cwd <dir>]
@@ -69,7 +70,11 @@ reconcile     Dry-run by default; --apply closes merged-but-open tasks and rolls
               that is not in the plan is not closed and the reason is printed); --except N,M leaves those open. The guards still apply.
               A parent whose closed task has no merged pull request (open PR only, closed PR only, closed by hand, or not checkable) is held back.
 accept-close  Records that the user closed a task on purpose without a merged PR, so its parent may roll up.
-verify        Exit 0 = pass, 1 = fail, 2 = review needed (see reasons).
+verify        Exit 0 = pass, 1 = fail, 2 = review needed (see reasons). The JSON exitCode is the test command's own exit code;
+              outputTail shows the end of its output (secrets masked) when it failed. The result is kept per commit in the
+              git common directory; a run on a tree with uncommitted or untracked files does not count (evidence: false).
+verify-record A T1 pass needs --sha (7 characters or more) of a commit whose latest stored verification passed, or asked
+              for review (then add --reviewed after reading the diff). Failures, T2 and T3 are recorded without that check.
 done-check    Exit 0 only when a worker may be deleted.
 project-names Checks candidate repository names against the account's existing repositories (read-only).
 branch-protection  Reports whether the default branch is protected (protected, unprotected, unavailable = plan limit, unknown)
@@ -110,6 +115,7 @@ function parse(argv) {
     else if (arg === '--abandon') opts.abandon = true;
     else if (arg === '--discard') opts.discard = true;
     else if (arg === '--skip') opts.skip = true;
+    else if (arg === '--reviewed') opts.reviewed = true;
     else if (arg === '--user-approved') opts.userApproved = true;
     else if (arg === '--help' || arg === '-h') opts.help = true;
     else if (VALUE.has(arg)) {
@@ -214,7 +220,16 @@ function main(argv) {
     }
     case 'verify-record': {
       needIssue(opts);
-      host().commentIssue(opts.issue, `${verifiedMarker({ kind: opts.kind, status: opts.status, sha: opts.sha })}\nVerification ${opts.status} (${opts.kind}).`);
+      recordVerification({
+        // made only after the evidence check passed
+        host: { commentIssue: (n, body) => host().commentIssue(n, body) },
+        cwd: opts.cwd || process.cwd(),
+        issue: opts.issue,
+        kind: opts.kind,
+        status: opts.status,
+        sha: opts.sha,
+        reviewed: Boolean(opts.reviewed)
+      });
       return 0;
     }
     case 'summary': {
