@@ -592,3 +592,20 @@ test('a launch is refused while a dependency is open: no worktree, branch, recor
   assert.strictEqual(sh(repo, 'branch', '--list', 'task/12-*'), '');
   assert.strictEqual(sh(repo, 'worktree', 'list').split('\n').length, 1);
 });
+
+test('a launch passes the worker limit on and reports a dependency closed as not planned in its warnings', () => {
+  const { repo, home } = repoWithOrigin();
+  const found = issue({ body: `${issueBody}\n\n## Harness\nDepends-On: #3\n` });
+  const closedHost = {
+    getIssue: n => (n === 3 ? { number: 3, state: 'closed', labels: [{ name: 'haku' }, { name: 'type:task' }] } : found),
+    defaultBranch: () => 'main',
+    issueClosers: () => ({ state: 'closed', repo: 'o/r', closedAt: null, reopenedAt: null, stateReason: 'not_planned', closedBy: { type: 'none' }, prs: [] }),
+    listComments: () => [],
+    listMergedPrs: () => []
+  };
+  const args = { host: closedHost, cwd: repo, issue: 12, orchestrator: 'o', base: 'main', home, pluginRoot, claudeBin: 'claude' };
+  const launched = launchWorker({ ...args, maxWorkers: 1, spawn: okSpawn([]) });
+  assert.strictEqual(launched.warnings.length, 1);
+  assert.match(launched.warnings[0], /dependency #3 .*closed as not planned/);
+  assert.throws(() => launchWorker({ ...args, host: { ...closedHost, getIssue: n => (n === 13 ? { ...found, number: 13 } : closedHost.getIssue(n)) }, issue: 13, maxWorkers: 1, spawn: okSpawn([]) }), /worker limit reached \(1\/1/);
+});

@@ -28,30 +28,52 @@ const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 //   unknown       the host could not be asked, so nothing is claimed
 // The last close decides: an earlier merged pull request does not vouch for a task that was reopened and closed again.
 function auditClosure(host, number, base, mergedAt) {
-  try {
-    const found = host.issueClosers(number);
-    const by = found.closedBy || { type: 'none' };
-    const completed = !found.stateReason || found.stateReason === 'completed';
-    const closedAt = found.closedAt ? Date.parse(found.closedAt) : null;
-    // A pull request of another repository that names this issue does not finish this issue's work.
-    const here = !by.repo || !found.repo || by.repo.toLowerCase() === found.repo.toLowerCase();
-    if (by.type === 'pr' && by.merged && by.base === base && completed && here) return 'merged';
-    // Closed by reconcile (or by hand) AFTER a merged pull request of this repository that names the task, and never
-    // reopened since that merge: reconcile closes tasks whose pull request did not close them itself.
-    const reopenedAt = found.reopenedAt ? Date.parse(found.reopenedAt) : null;
-    if (by.type === 'none' && completed && mergedAt !== undefined && closedAt !== null && closedAt >= mergedAt
-      && (reopenedAt === null || reopenedAt < mergedAt)) return 'merged';
-    // The record counts only when it is the first line of a comment made after the last close.
-    const accepted = host.listComments(number).some(c => TRUSTED.has(c.authorAssociation)
-      && /^\s*<!-- haku:accepted-close -->[ \t]*(\r?\n|$)/.test(String(c.body))
-      && (closedAt === null || (c.createdAt && Date.parse(c.createdAt) >= closedAt)));
-    if (accepted) return 'accepted';
-    if (found.prs.some(p => p.state === 'open')) return 'open-pr';
-    // A pull request merged into the default branch that is not the last closer was followed by a reopen and a hand close.
-    return found.prs.some(p => (p.state === 'closed' && !p.merged) || (p.merged && p.base !== base)) ? 'closed-pr' : 'none';
-  } catch (err) {
-    return 'unknown';
+  return closureDetail(host, number, base, mergedAt).kind;
+}
+
+// The audit's answer together with the reason the host gives for the last close (null when it gives none or could
+// not be asked).
+function closureDetail(host, number, base, mergedAt) {
+  let stateReason = null;
+  const kind = (() => {
+    try {
+      const found = host.issueClosers(number);
+      stateReason = found.stateReason || null;
+      const by = found.closedBy || { type: 'none' };
+      const completed = !found.stateReason || found.stateReason === 'completed';
+      const closedAt = found.closedAt ? Date.parse(found.closedAt) : null;
+      // A pull request of another repository that names this issue does not finish this issue's work.
+      const here = !by.repo || !found.repo || by.repo.toLowerCase() === found.repo.toLowerCase();
+      if (by.type === 'pr' && by.merged && by.base === base && completed && here) return 'merged';
+      // Closed by reconcile (or by hand) AFTER a merged pull request of this repository that names the task, and never
+      // reopened since that merge: reconcile closes tasks whose pull request did not close them itself.
+      const reopenedAt = found.reopenedAt ? Date.parse(found.reopenedAt) : null;
+      if (by.type === 'none' && completed && mergedAt !== undefined && closedAt !== null && closedAt >= mergedAt
+        && (reopenedAt === null || reopenedAt < mergedAt)) return 'merged';
+      // The record counts only when it is the first line of a comment made after the last close.
+      const accepted = host.listComments(number).some(c => TRUSTED.has(c.authorAssociation)
+        && /^\s*<!-- haku:accepted-close -->[ \t]*(\r?\n|$)/.test(String(c.body))
+        && (closedAt === null || (c.createdAt && Date.parse(c.createdAt) >= closedAt)));
+      if (accepted) return 'accepted';
+      if (found.prs.some(p => p.state === 'open')) return 'open-pr';
+      // A pull request merged into the default branch that is not the last closer was followed by a reopen and a hand close.
+      return found.prs.some(p => (p.state === 'closed' && !p.merged) || (p.merged && p.base !== base)) ? 'closed-pr' : 'none';
+    } catch (err) {
+      return 'unknown';
+    }
+  })();
+  return { kind, stateReason };
+}
+
+// When the latest of these merged pull requests that names each issue was merged.
+function mergeTimes(prs) {
+  const times = new Map();
+  for (const pr of prs) {
+    const when = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
+    if (Number.isNaN(when)) continue;
+    for (const n of prRefs(pr)) if (!(times.get(n) >= when)) times.set(n, when);
   }
+  return times;
 }
 
 // only / except: lists of issue numbers (or null). Without them everything planned is closed. A left-out item is
@@ -73,8 +95,7 @@ function reconcile(host, { apply = false, only = null, except = null } = {}) {
   const planned = new Set();
   const warnings = [];
   const referenced = new Set();
-  // When the latest merged pull request that names each issue was merged.
-  const mergedAt = new Map();
+  const mergedAt = mergeTimes(prs);
 
   for (const pr of prs) {
     const refs = prRefs(pr);
@@ -85,8 +106,6 @@ function reconcile(host, { apply = false, only = null, except = null } = {}) {
       if (!issue) continue;
       linked = true;
       referenced.add(n);
-      const when = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
-      if (!Number.isNaN(when) && !(mergedAt.get(n) >= when)) mergedAt.set(n, when);
       if (issueType(issue) !== 'task') continue;
       if (issue.state === 'open' && !planned.has(n) && chosen(n)) {
         planned.add(n);
@@ -235,4 +254,4 @@ function acceptClosedTask(host, number, reason) {
   host.commentIssue(number, `${ACCEPTED_CLOSE_MARKER}\nClosed on purpose, without a merged pull request: ${String(reason).trim()}`);
 }
 
-module.exports = { reconcile, describeWarning, acceptClosedTask };
+module.exports = { reconcile, describeWarning, acceptClosedTask, closureDetail, mergeTimes };

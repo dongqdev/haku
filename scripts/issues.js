@@ -18,7 +18,7 @@ const { planLabelChange, ensureBaseLabels } = require('./lib/labels');
 const { effectiveWorkerMode, launchGate } = require('./lib/worker-mode');
 const { postResearch, trustedResearch } = require('./lib/research');
 const { markRetroDone, retroDue, retroForStatus, renderRetroDue } = require('./lib/retro');
-const { readConfig, linkFromMain, titlePrefixOn, workerSettings } = require('./lib/config');
+const { readConfig, linkFromMain, maxWorkers, titlePrefixOn, workerSettings } = require('./lib/config');
 const { launchWorker, stopOnly, removeSession, withSessionStates } = require('./lib/session');
 const { skeleton, checkBody, checkClosingLink } = require('./lib/pr-body');
 const { buildStatus, renderStatus } = require('./lib/status');
@@ -74,7 +74,9 @@ reconcile     Dry-run by default; --apply closes merged-but-open tasks and rolls
               that is not in the plan is not closed and the reason is printed); --except N,M leaves those open. The guards still apply.
               A parent whose closed task has no merged pull request (open PR only, closed PR only, closed by hand, or not checkable) is held back.
 worker-start  Refuses, before creating anything, a task whose Depends-On line names an issue that is open or cannot be read
-              (worker-launch does the same).
+              (worker-launch does the same). A dependency closed as not planned or without a merged pull request, or one
+              where that cannot be checked, is named in the result's warnings and does not block. The limit of workers
+              is maxWorkers in .haku/config.json (default 2).
 accept-close  Records that the user closed a task on purpose without a merged PR, so its parent may roll up.
 verify        Exit 0 = pass, 1 = fail, 2 = review needed (see reasons). The JSON exitCode is the test command's own exit code;
               outputTail shows the end of its output (secrets masked) when it failed. The result is kept per commit in the
@@ -263,7 +265,7 @@ function main(argv) {
       const cwd = opts.cwd || process.cwd();
       const cfg = readConfig(cwd);
       for (const w of cfg.warnings) console.error(`[haku] warning: ${w}`);
-      out(startWorker({ cwd, issue: opts.issue, title: opts.title, base: opts.base, host: host(), linkFromMain: linkFromMain(cfg.config) }));
+      out(startWorker({ cwd, issue: opts.issue, title: opts.title, base: opts.base, host: host(), linkFromMain: linkFromMain(cfg.config), maxWorkers: maxWorkers(cfg.config) }));
       return 0;
     }
     case 'worker-launch': {
@@ -283,6 +285,7 @@ function main(argv) {
         base: opts.base || h.defaultBranch(),
         settings: workerSettings(cfg.config),
         linkFromMain: linkFromMain(cfg.config),
+        maxWorkers: maxWorkers(cfg.config),
         pluginRoot: path.resolve(__dirname, '..')
       }));
       return 0;

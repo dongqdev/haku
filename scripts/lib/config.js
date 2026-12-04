@@ -10,6 +10,10 @@ function repoRoot(cwd) {
   return r.status === 0 ? r.stdout.trim() : cwd;
 }
 
+// How many workers may exist at once when the repository names no usable number.
+const DEFAULT_MAX_WORKERS = 2;
+const validWorkerLimit = n => Number.isInteger(n) && n >= 1;
+
 // .haku/config.json of the checkout we run in. A missing file means defaults; a file that cannot be
 // parsed, or a value of the wrong type, is reported instead of silently falling back.
 function readConfig(cwd = process.cwd()) {
@@ -51,6 +55,9 @@ function readConfig(cwd = process.cwd()) {
   if ('workerRemoteControl' in config && typeof config.workerRemoteControl !== 'boolean') {
     warnings.push(`workerRemoteControl in ${file} must be true or false; it stays on`);
   }
+  if ('maxWorkers' in config && !validWorkerLimit(config.maxWorkers)) {
+    warnings.push(`maxWorkers in ${file} must be a whole number of at least 1, not ${JSON.stringify(config.maxWorkers)}; the default (${DEFAULT_MAX_WORKERS}) is used`);
+  }
   if ('linkFromMain' in config && !validLinkList(config.linkFromMain)) {
     warnings.push(`linkFromMain in ${file} must be a list of plain folder names inside the repository (no "..", no absolute paths); it is ignored`);
   }
@@ -76,7 +83,9 @@ function workerSettings(config) {
   };
 }
 
+const maxWorkers = config => (validWorkerLimit(config.maxWorkers) ? config.maxWorkers : DEFAULT_MAX_WORKERS);
+
 // Only a real boolean false switches the prefix off.
 const titlePrefixOn = config => config.titlePrefix !== false;
 
-module.exports = { readConfig, linkFromMain, repoRoot, titlePrefixOn, workerSettings, WORKER_MODES, SAFE_PERMISSION_MODES };
+module.exports = { readConfig, maxWorkers, DEFAULT_MAX_WORKERS, linkFromMain, repoRoot, titlePrefixOn, workerSettings, WORKER_MODES, SAFE_PERMISSION_MODES };
