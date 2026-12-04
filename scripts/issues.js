@@ -24,6 +24,7 @@ const { buildStatus, renderStatus } = require('./lib/status');
 const { buildTriage, renderTriage, closeForTriage } = require('./lib/triage');
 const { renderChanges } = require('./lib/weaken');
 const { prConfigChanges } = require('./lib/pr-config');
+const { scopeAdd, parseFiles, checkReason, headTree } = require('./lib/scope-add');
 const { checkProtection, renderProtection } = require('./lib/protection');
 const { addCorrection, listCorrections, clearCorrections } = require('./lib/corrections');
 const { listRepoNames, repoExists, checkNames, readUserConfig, planProject, createProject } = require('./lib/newproject');
@@ -54,6 +55,7 @@ Usage:
   issues.js issue-close --issue <N> --reason <text> [--repo <owner/repo>]
   issues.js accept-close --issue <N> --reason <text> --user-approved [--repo <owner/repo>]
   issues.js pr-body --issue <N>
+  issues.js scope-add --issue <N> --files <a,b> --reason <text> [--cwd <dir>] [--repo <owner/repo>]
   issues.js branch-protection [--mode <approve-each|auto-when-verified> | --story <N>] [--json] [--repo <owner/repo>]
   issues.js pr-config-changes --pr <number> [--issue <N>] [--json] [--repo <owner/repo>]
   issues.js pr-check --issue <N> [--file <body.md>] [--pr <number>] [--repo <owner/repo>]
@@ -82,6 +84,9 @@ done-check    Exit 0 only when a worker may be deleted.
 project-names Checks candidate repository names against the account's existing repositories (read-only).
 branch-protection  Reports whether the default branch is protected (protected, unprotected, unavailable = plan limit, unknown)
               and which merge modes are allowed: without protection only approve-each. Read-only.
+scope-add     Adds files to the Scope line in an open task's Harness section (duplicates are ignored) and comments the reason and
+              the previous value (one line); the rest of the body is untouched. A wildcard needs a named folder in front. Warnings: a name that
+              is a folder on HEAD of --cwd (the whole folder is covered), a running worker, overlap with another open task.
 pr-config-changes  Lists the files of a pull request that could weaken its own checks (lint, CI, test runner, .haku); a warning for the
               merge-approval screen, never a block. Out-of-scope files (not in the task's Scope) come first.
 labels        Lists the labels haku owns (base, type, kind, state) with colours; --apply creates them on the repository.
@@ -106,7 +111,7 @@ project-new   Dry-run by default; --apply creates the folder, the first commit a
 `;
 
 const VALUE = new Set(['--add', '--remove', '--repo', '--issue', '--title', '--profile', '--base', '--cwd', '--kind',
-  '--status', '--sha', '--file', '--orchestrator', '--reason', '--branch', '--names', '--name', '--dir', '--owner', '--visibility', '--pr', '--mode', '--story', '--text', '--only', '--except']);
+  '--status', '--sha', '--file', '--orchestrator', '--reason', '--branch', '--names', '--name', '--dir', '--owner', '--visibility', '--pr', '--mode', '--story', '--text', '--only', '--except', '--files']);
 
 function parse(argv) {
   const opts = { _: [] };
@@ -376,6 +381,17 @@ function main(argv) {
       if (!opts.reason || !opts.reason.trim()) throw new Error('--reason <text> is required: say why the issue is closed');
       closeForTriage(host(), opts.issue, opts.reason);
       console.log(`#${opts.issue} closed as not planned`);
+      return 0;
+    }
+    case 'scope-add': {
+      needIssue(opts);
+      // checked before the host is made, so a bad call never reaches GitHub
+      checkReason(opts.reason);
+      parseFiles(opts.files);
+      const cwd = opts.cwd || process.cwd();
+      const result = scopeAdd({ host: host(), issue: opts.issue, files: opts.files, reason: opts.reason, workers: () => listWorkers(cwd), tree: () => headTree(cwd) });
+      for (const w of result.warnings) console.error(`[haku] warning: ${w}`);
+      out(result);
       return 0;
     }
     case 'pr-body':

@@ -92,4 +92,4 @@ function renderStatus(s) {
     + renderRetro(s.retro);
 }
 
-module.exports = { buildStatus, renderStatus };
+module.exports = { buildStatus, renderStatus, storyOf };
