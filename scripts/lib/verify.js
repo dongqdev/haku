@@ -71,6 +71,17 @@ function countTests(output, pattern) {
   return all.length ? Number(all[all.length - 1][1]) : 0;
 }
 
+// The package names a failed run reports as not found ("Cannot find module 'x'" with MODULE_NOT_FOUND, "Cannot
+// find package 'x'" with ERR_MODULE_NOT_FOUND). Only names of packages count: a relative or absolute path, a URL
+// or an alias such as "@/x" that cannot be found is a fault in the code, not a missing installation.
+const NOT_FOUND = /Cannot find (?:module|package) ['"]([^'"\r\n]{1,300})['"]/g;
+const PACKAGE_NAME = /^((?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9_-][a-z0-9._~-]*)(?:\/[^:\\]*)?$/i;
+
+function missingPackages(output) {
+  const names = [...output.matchAll(NOT_FOUND)].map(m => m[1].match(PACKAGE_NAME)).filter(Boolean).map(m => m[1]);
+  return [...new Set(names)];
+}
+
 // pass   : exit 0, enough tests ran, no test file deleted or net-shrunk
 // review : exit 0 but a test file lost more lines than it gained (orchestrator must look)
 // fail   : non-zero exit, too few tests ran, or a test file was deleted
@@ -92,6 +103,12 @@ function verify({ profile, cwd, base, trustWorkingCopy = false, timeoutMs = 6000
 
   const reasons = [];
   if (exitCode !== 0) reasons.push(`command exited ${exitCode}`);
+  // Said next to the failure, never instead of it: the status stays fail.
+  const missing = exitCode !== 0 ? missingPackages(output) : [];
+  if (missing.length) {
+    reasons.push(`possible environment problem, not necessarily a test failure: dependencies may be missing in this folder (not found: ${missing.slice(0, 5).map(n => `'${n}'`).join(', ')}); `
+      + 'install them here, or list node_modules under "linkFromMain" in .haku/config.json for new workers, then run verify again');
+  }
   if (p.minTests && (testCount === null || testCount < p.minTests)) {
     reasons.push(`only ${testCount} test(s) ran, need at least ${p.minTests}`);
   }

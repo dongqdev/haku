@@ -522,3 +522,72 @@ test('a key whose first line is far above the tail is still masked', () => {
   assert.ok(!tail.includes('keymaterial'));
   assert.ok(tail.endsWith('done'));
 });
+
+// The branch's test script prints `output` and exits with `code`.
+function runPrinting(output, code = 1) {
+  const repo = makeRepo();
+  write(repo, 'run-tests.js', `console.log('tests 3'); process.stderr.write(${JSON.stringify(output)}); process.exitCode = ${code};`);
+  commit(repo);
+  return run(repo);
+}
+const environmentNote = r => r.reasons.filter(x => /environment problem/.test(x));
+
+test('a missing package in the output is reported as a possible environment problem, apart from the failure', () => {
+  const outputs = [
+    ["Error: Cannot find module 'esbuild'\n  code: 'MODULE_NOT_FOUND'\n", 'esbuild'],
+    ["Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'left-pad' imported from /w/a.mjs\n", 'left-pad'],
+    ['Cannot find module "@scope/pkg/sub/file.js"\n', '@scope/pkg'],
+    ["Cannot find module 'lodash/fp' from 'src/a.test.js'\n", 'lodash']
+  ];
+  for (const [output, name] of outputs) {
+    const r = runPrinting(output);
+    assert.strictEqual(r.status, 'fail', output);
+    assert.match(r.reasons[0], /exited 1/);
+    assert.strictEqual(environmentNote(r).length, 1, output);
+    assert.ok(environmentNote(r)[0].includes(`'${name}'`), environmentNote(r)[0]);
+    assert.match(environmentNote(r)[0], /dependencies .*missing in this folder/);
+  }
+});
+
+test('a missing relative, absolute or aliased module is a code failure without the environment note', () => {
+  const outputs = [
+    "Error: Cannot find module './helper'\n  code: 'MODULE_NOT_FOUND'\n",
+    "Error: Cannot find module '../lib/x.js'\n",
+    "Error: Cannot find module '..'\n",
+    "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/w/src/gone.mjs' imported from /w/a.mjs\n",
+    "Error: Cannot find module 'C:\\w\\src\\gone.js'\n",
+    "Cannot find module 'file:///w/gone.mjs'\n",
+    "Cannot find module '@/lib/x'\n",
+    "Cannot find module '~/lib/x'\n",
+    "Cannot find module '#internal/x'\n",
+    'AssertionError: expected 1 to equal 2\n'
+  ];
+  for (const output of outputs) {
+    const r = runPrinting(output);
+    assert.strictEqual(r.status, 'fail', output);
+    assert.deepStrictEqual(environmentNote(r), [], output);
+  }
+});
+
+test('a passing command that merely prints a missing-module message stays a pass', () => {
+  const r = runPrinting("Cannot find module 'esbuild'\n", 0);
+  assert.strictEqual(r.status, 'pass');
+  assert.deepStrictEqual(r.reasons, []);
+});
+
+test('real Node errors: a missing package gets the note, a missing relative file does not', () => {
+  for (const [file, source, noted] of [
+    ['a.js', "require('haku-no-such-package');", true],
+    ['a.mjs', "import 'haku-no-such-package';", true],
+    ['b.js', "require('./haku-no-such-file');", false],
+    ['b.mjs', "import './haku-no-such-file.mjs';", false]
+  ]) {
+    const repo = makeRepo({ cmd: ['node', file], minTests: 0 });
+    write(repo, file, source);
+    sh(repo, 'add', '-A');
+    sh(repo, 'commit', '-q', '-m', 'entry');
+    const r = verify({ profile: 'unit', cwd: repo, base: 'main', trustWorkingCopy: true });
+    assert.strictEqual(r.status, 'fail', source);
+    assert.strictEqual(environmentNote(r).length, noted ? 1 : 0, `${source}: ${r.outputTail}`);
+  }
+});

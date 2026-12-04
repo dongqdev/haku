@@ -63,14 +63,16 @@ function updateRecord(cwd, issue, patch) {
   return { ...record, ...patch };
 }
 
+// The main checkout, even when cwd is itself a linked worktree.
+const mainCheckout = cwd => path.dirname(path.resolve(cwd, git(cwd, ['rev-parse', '--git-common-dir'])));
+
 // Links git-ignored dependency folders (node_modules ...) from the main checkout into a fresh worktree so the
 // worker's tests and `verify --cwd` run without setup. A symlink is not matched by a "node_modules/" ignore rule,
 // so the name is added to the repository's local info/exclude (never committed) to keep `git add -A` and the
 // worker-rm uncommitted-file check away from it. Names missing in the main checkout are skipped.
 function linkDependencies(cwd, dir, names) {
   const linked = [];
-  // The main checkout, even when cwd is itself a linked worktree.
-  const top = path.dirname(path.resolve(cwd, git(cwd, ['rev-parse', '--git-common-dir'])));
+  const top = mainCheckout(cwd);
   for (const name of names) {
     const src = path.resolve(top, name);
     const dest = path.resolve(dir, name);
@@ -95,6 +97,20 @@ function linkDependencies(cwd, dir, names) {
     if (add.length) fs.appendFileSync(exclude, `${have.length && have[have.length - 1] !== '' ? '\n' : ''}${add.join('\n')}\n`);
   }
   return linked;
+}
+
+// A fresh worktree of a Node project whose main checkout is installed but which has no node_modules itself fails
+// its first test run in a way that looks like unrelated environment trouble, so it is said up front, with the
+// remedy. Nothing is installed or run here. Null when there is nothing to warn about.
+function dependencyWarning(cwd, dir, configured) {
+  let pkg;
+  try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch (e) { return null; }
+  const declares = ['dependencies', 'devDependencies'].some(k => pkg && pkg[k] && Object.keys(pkg[k]).length > 0);
+  if (!declares || fs.existsSync(path.join(dir, 'node_modules')) || !fs.existsSync(path.join(mainCheckout(cwd), 'node_modules'))) return null;
+  const start = `the new worktree ${dir} has no node_modules although package.json declares dependencies, so tests and verify there will likely fail with missing modules. `;
+  if (configured.includes('node_modules')) return `${start}"linkFromMain" names node_modules but it could not be linked: install the dependencies in the worktree.`;
+  const names = [...configured, 'node_modules'].map(n => JSON.stringify(n)).join(', ');
+  return `${start}Remedy: put "linkFromMain": [${names}] in .haku/config.json (it applies to workers started afterwards), or install the dependencies in the worktree.`;
 }
 
 // Removes only the links startWorker made (and only if they are still symlinks): the main checkout's folders stay.
@@ -126,7 +142,8 @@ function startWorker({ cwd, issue, title, base, home, host, maxWorkers = DEFAULT
   const rdir = recordDir(cwd);
   fs.mkdirSync(rdir, { recursive: true });
   fs.writeFileSync(path.join(rdir, `worker-${issue}.json`), JSON.stringify(record, null, 2));
-  return record;
+  const warning = dependencyWarning(cwd, dir, linkFromMain);
+  return warning ? { ...record, warnings: [warning] } : record;
 }
 
 const gitTry = (cwd, args) => {
