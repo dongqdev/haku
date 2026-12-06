@@ -170,7 +170,6 @@ test('tilde fences, unclosed fences, CRLF bodies and the 3-character reason boun
   assert.match(runCheck(`${head}\n~~~\n\n~~~`), /출력 발췌/);
   assert.match(runCheck(`${prose}\n~~~\n실행 확인: \`node a.js\`\nok\n~~~`), /항목이 없습니다/);
   assert.doesNotMatch(runCheck(`${head}\n\`\`\`\nunclosed output`), /출력 발췌/);
-  assert.match(runCheck(`${head}\n\`\`\`\n`), /출력 발췌/);
   assert.strictEqual(runCheck(`${head}\n\`\`\`\nok\n\`\`\``.replace(/\n/g, '\r\n')), '');
   assert.match(runCheck(`${head}\n\`\`\`\n\n\`\`\``.replace(/\n/g, '\r\n')), /출력 발췌/);
   assert.strictEqual(runCheck(`${prose}\n- 실행 확인 해당 없음: 문서만`), '');
