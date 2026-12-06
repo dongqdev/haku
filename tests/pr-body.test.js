@@ -9,7 +9,7 @@ const filled = (issue = 3, over = {}) => {
     '요약': '스킬 이름을 setup, plan, build로 바꿉니다.',
     '이유': '시험 사용자가 이름이 직관적이지 않다고 했습니다.',
     '변경 내용': '스킬 폴더와 README의 참조를 모두 맞췄습니다.',
-    '테스트': '로컬 48개 통과, 3개 OS CI 통과, 실제 GitHub에서 확인했습니다.',
+    '테스트': '로컬 48개 통과, 3개 OS CI 통과, 실제 GitHub에서 확인했습니다.\n- 실행 확인: `node scripts/issues.js pr-body --issue 3`\n```\n## 요약\n```',
     '위험과 영향': '기존 초안의 rail 필드는 오류가 납니다. 사용하는 저장소는 아직 없습니다.',
     ...over
   };
@@ -22,7 +22,35 @@ test('the skeleton lists every section and the closing line but is not acceptabl
   assert.match(s, /Closes #7/);
   const r = checkBody(s, 7);
   assert.strictEqual(r.ok, false);
-  assert.strictEqual(r.problems.filter(p => /비어 있습니다/.test(p)).length, SECTIONS.length);
+  assert.strictEqual(r.problems.filter(p => /비어 있습니다/.test(p)).length, SECTIONS.length - 1);
+  assert.match(s, /실행 확인:/);
+  assert.match(r.problems.join('\n'), /실행 확인/);
+});
+
+const runCheck = (testSection) => checkBody(filled(3, { '테스트': testSection }), 3).problems.join('\n');
+const prose = '로컬 48개 통과, 실제 환경에서 확인했습니다.';
+
+test('a run-check line without a command in a code span fails', () => {
+  assert.match(runCheck(`${prose}\n- 실행 확인: 직접 돌려 봤습니다\n\`\`\`\nok\n\`\`\``), /명령이 코드/);
+});
+
+test('a run-check line without an output excerpt fails', () => {
+  assert.match(runCheck(`${prose}\n- 실행 확인: \`node a.js\``), /출력 발췌/);
+  assert.match(runCheck(`${prose}\n- 실행 확인: \`node a.js\`\n\`\`\`\n\n\`\`\``), /출력 발췌/);
+});
+
+test('a body without any run-check item fails', () => {
+  assert.match(runCheck(prose), /"실행 확인:" 항목이 없습니다/);
+});
+
+test('"실행 확인 해당 없음" passes with a reason and fails without one', () => {
+  assert.strictEqual(runCheck(`${prose}\n- 실행 확인 해당 없음: 문서만 바꿨고 동작은 그대로입니다`), '');
+  assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음:   `), /이유를 적어야/);
+  assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음:`), /이유를 적어야/);
+});
+
+test('a run-check item with command and output passes', () => {
+  assert.strictEqual(runCheck(`${prose}\n- 실행 확인: \`node a.js\`\n\`\`\`\nok 3\n\`\`\``), '');
 });
 
 test('a complete Korean body that closes its own task passes', () => {
@@ -102,4 +130,48 @@ test('Korean written in indented sub-list items counts', () => {
     '이유': '1. 점검 강화\n    1. 항목마다 한글 다섯 자 이상 요구'
   });
   assert.deepStrictEqual(checkBody(body, 3), { ok: true, problems: [] });
+});
+
+test('a copied placeholder, dots or punctuation are not an opt-out reason', () => {
+  for (const r of ['<이유>', '...', '…', '<사유> .', '-- !!']) {
+    assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음: ${r}`), /이유를 적어야/, r);
+  }
+});
+
+test('run-check lines inside a code fence do not count', () => {
+  assert.match(runCheck(`${prose}\n\`\`\`\n실행 확인: \`node a.js\`\nok\n\`\`\``), /항목이 없습니다/);
+  assert.match(runCheck(`${prose}\n\`\`\`\n실행 확인 해당 없음: 문서만 바꿨습니다\n\`\`\``), /항목이 없습니다/);
+});
+
+test('an opt-out together with a run-check line is a contradiction', () => {
+  assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음: 문서만 바꿨습니다\n- 실행 확인: \`node a.js\`\n\`\`\`\nok\n\`\`\``), /모순/);
+});
+
+test('two empty blocks or an empty four-backtick fence are no output excerpt', () => {
+  const head = `${prose}\n- 실행 확인: \`node a.js\``;
+  assert.match(runCheck(`${head}\n\`\`\`\n\`\`\`\n\`\`\`\n\n\`\`\``), /출력 발췌/);
+  assert.match(runCheck(`${head}\n\`\`\`\`\n\`\`\`\`\n`), /출력 발췌/);
+  assert.strictEqual(runCheck(`${head}\n\`\`\`\n\`\`\`\n\`\`\`\nok\n\`\`\``), '');
+});
+
+test('a one-line ```x``` is inline code, not a fence', () => {
+  const body = `${prose}\n- 실행 확인: \`node a.js\`\n\`\`\`x\`\`\`\n통과했습니다\n\`\`\`x\`\`\``;
+  assert.match(runCheck(body), /출력 발췌/);
+});
+
+test('a real reason in angle brackets is accepted, only the guide placeholders are not', () => {
+  assert.strictEqual(runCheck(`${prose}\n- 실행 확인 해당 없음: <docs/x.md 오타 수정>`), '');
+  assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음: <이유>`), /이유를 적어야/);
+});
+
+test('tilde fences, unclosed fences, CRLF bodies and the 3-character reason boundary', () => {
+  const head = `${prose}\n- 실행 확인: \`node a.js\``;
+  assert.strictEqual(runCheck(`${head}\n~~~\nok\n~~~`), '');
+  assert.match(runCheck(`${head}\n~~~\n\n~~~`), /출력 발췌/);
+  assert.match(runCheck(`${prose}\n~~~\n실행 확인: \`node a.js\`\nok\n~~~`), /항목이 없습니다/);
+  assert.doesNotMatch(runCheck(`${head}\n\`\`\`\nunclosed output`), /출력 발췌/);
+  assert.strictEqual(runCheck(`${head}\n\`\`\`\nok\n\`\`\``.replace(/\n/g, '\r\n')), '');
+  assert.match(runCheck(`${head}\n\`\`\`\n\n\`\`\``.replace(/\n/g, '\r\n')), /출력 발췌/);
+  assert.strictEqual(runCheck(`${prose}\n- 실행 확인 해당 없음: 문서만`), '');
+  assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음: 문서`), /이유를 적어야/);
 });

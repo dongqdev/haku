@@ -15,6 +15,7 @@ test('pr-body prints the whole skeleton with the closing line', () => {
   assert.strictEqual(r.status, 0);
   for (const n of ['요약', '이유', '변경 내용', '테스트', '위험과 영향']) assert.match(r.stdout, new RegExp(`## ${n}`));
   assert.match(r.stdout, /Closes #12/);
+  assert.match(r.stdout, /## 테스트[\s\S]*실행 확인:[\s\S]*## 위험과 영향/);
 });
 
 test('pr-check exits 1 on the untouched skeleton and 0 on a complete body', () => {
@@ -25,8 +26,9 @@ test('pr-check exits 1 on the untouched skeleton and 0 on a complete body', () =
   assert.strictEqual(bad.status, 1);
   assert.match(bad.stdout, /비어 있습니다/);
 
+  const runLine = '- 실행 확인: `node a.js`\n```\nok 1\n```\n';
   const sections = ['요약', '이유', '변경 내용', '테스트', '위험과 영향']
-    .map(n => `## ${n}\n이 항목에는 한글로 쓴 충분한 설명이 들어 있습니다.\n`).join('\n');
+    .map(n => `## ${n}\n이 항목에는 한글로 쓴 충분한 설명이 들어 있습니다.\n${n === '테스트' ? runLine : ''}`).join('\n');
   fs.writeFileSync(file, `${sections}\n## 닫히는 이슈\nCloses #3\n`);
   const good = run('pr-check', '--issue', '3', '--file', file);
   assert.strictEqual(good.status, 0, good.stdout + good.stderr);
