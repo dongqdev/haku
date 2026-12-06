@@ -10,12 +10,14 @@ const GUIDE = {
   '요약': '무엇을 바꿨는지 한두 문장으로.',
   '이유': '왜 필요한지: 배경, 문제, 관련 이슈.',
   '변경 내용': '주요 파일과 동작의 변화. 변경하지 않은 것 중 오해하기 쉬운 것도 적는다.',
-  '테스트': '실행한 명령과 결과(통과/실패 개수), 실제 환경에서 확인한 것, 확인하지 못한 것을 구분해서 적는다.',
+  '테스트': '실행한 명령과 결과(통과/실패 개수), 실제 환경에서 확인한 것, 확인하지 못한 것을 구분해서 적는다. 동작이 바뀌는 작업은 "실행 확인:" 줄에 직접 실행해 본 명령(`코드`)을 적고 그 출력 발췌를 코드 블록으로 붙인다. 동작이 바뀌지 않으면 "실행 확인 해당 없음: <이유>"로 대신한다. 그 적합성은 검사가 아니라 orchestrator와 reviewer가 판단한다.',
   '위험과 영향': '호환성, 되돌리는 방법, 남은 위험, 후속으로 다룰 일. 없으면 "없음"과 그 근거.'
 };
 
+const RUN_CHECK_LINE = '- 실행 확인:';
+
 function skeleton(issue) {
-  const parts = SECTIONS.map(name => `## ${name}\n<!-- ${GUIDE[name]} -->\n`);
+  const parts = SECTIONS.map(name => `## ${name}\n<!-- ${GUIDE[name]} -->\n${name === '테스트' ? `${RUN_CHECK_LINE}\n` : ''}`);
   parts.push(`## 닫히는 이슈\nCloses #${issue}\n`);
   return parts.join('\n');
 }
@@ -63,6 +65,25 @@ function sectionBody(text, name) {
   return (end === -1 ? rest : rest.slice(0, end)).join('\n').trim();
 }
 
+// A pull request that changes behaviour must show a command actually run and an excerpt of its output.
+// The check only looks for the shape (a code-span command on the line, a non-empty code block); whether the
+// command really exercises the change is for the orchestrator and the reviewer to judge.
+function runCheckProblems(content) {
+  const text = content.replace(/\u200b/g, '');
+  const lines = text.split(/\r?\n/);
+  const optOut = lines.map(l => l.match(/^\s*(?:[-*]\s+)?실행 확인 해당 없음\s*:(.*)$/)).find(Boolean);
+  if (optOut) {
+    if (optOut[1].replace(/\s/g, '').length < 3) return ['"실행 확인 해당 없음:" 줄에는 이유를 적어야 합니다'];
+    return [];
+  }
+  const line = lines.map(l => l.match(/^\s*(?:[-*]\s+)?실행 확인\s*:(.*)$/)).find(Boolean);
+  if (!line) return ['"## 테스트"에 "실행 확인:" 항목이 없습니다 (동작이 바뀌지 않으면 "실행 확인 해당 없음: <이유>")'];
+  const problems = [];
+  if (!/`[^`\n]+`/.test(line[1])) problems.push('"실행 확인:" 줄에 직접 실행한 명령이 코드(`...`)로 없습니다');
+  if (!/```[^\n]*\n[\s\S]*?\S[\s\S]*?```|~~~[^\n]*\n[\s\S]*?\S[\s\S]*?~~~/.test(text)) problems.push('"실행 확인:"에 붙인 출력 발췌(코드 블록)가 없습니다');
+  return problems;
+}
+
 // ok only when every section exists, has content and Korean prose, and the body closes exactly
 // the task it belongs to (no other issue, no qualified reference form).
 function checkBody(body, issue) {
@@ -77,6 +98,7 @@ function checkBody(body, issue) {
     else if ((proseOf(content).match(/[가-힣]/g) || []).length < MIN_HANGUL) {
       problems.push(`"## ${name}" 항목은 한글로 ${MIN_HANGUL}자 이상 써야 합니다 (코드와 인용문은 세지 않습니다)`);
     }
+    if (name === '테스트' && content !== null) problems.push(...runCheckProblems(content));
   }
 
   const claims = proseOf(text);

@@ -9,7 +9,7 @@ const filled = (issue = 3, over = {}) => {
     '요약': '스킬 이름을 setup, plan, build로 바꿉니다.',
     '이유': '시험 사용자가 이름이 직관적이지 않다고 했습니다.',
     '변경 내용': '스킬 폴더와 README의 참조를 모두 맞췄습니다.',
-    '테스트': '로컬 48개 통과, 3개 OS CI 통과, 실제 GitHub에서 확인했습니다.',
+    '테스트': '로컬 48개 통과, 3개 OS CI 통과, 실제 GitHub에서 확인했습니다.\n- 실행 확인: `node scripts/issues.js pr-body --issue 3`\n```\n## 요약\n```',
     '위험과 영향': '기존 초안의 rail 필드는 오류가 납니다. 사용하는 저장소는 아직 없습니다.',
     ...over
   };
@@ -22,7 +22,35 @@ test('the skeleton lists every section and the closing line but is not acceptabl
   assert.match(s, /Closes #7/);
   const r = checkBody(s, 7);
   assert.strictEqual(r.ok, false);
-  assert.strictEqual(r.problems.filter(p => /비어 있습니다/.test(p)).length, SECTIONS.length);
+  assert.strictEqual(r.problems.filter(p => /비어 있습니다/.test(p)).length, SECTIONS.length - 1);
+  assert.match(s, /실행 확인:/);
+  assert.match(r.problems.join('\n'), /실행 확인/);
+});
+
+const runCheck = (testSection) => checkBody(filled(3, { '테스트': testSection }), 3).problems.join('\n');
+const prose = '로컬 48개 통과, 실제 환경에서 확인했습니다.';
+
+test('a run-check line without a command in a code span fails', () => {
+  assert.match(runCheck(`${prose}\n- 실행 확인: 직접 돌려 봤습니다\n\`\`\`\nok\n\`\`\``), /명령이 코드/);
+});
+
+test('a run-check line without an output excerpt fails', () => {
+  assert.match(runCheck(`${prose}\n- 실행 확인: \`node a.js\``), /출력 발췌/);
+  assert.match(runCheck(`${prose}\n- 실행 확인: \`node a.js\`\n\`\`\`\n\n\`\`\``), /출력 발췌/);
+});
+
+test('a body without any run-check item fails', () => {
+  assert.match(runCheck(prose), /"실행 확인:" 항목이 없습니다/);
+});
+
+test('"실행 확인 해당 없음" passes with a reason and fails without one', () => {
+  assert.strictEqual(runCheck(`${prose}\n- 실행 확인 해당 없음: 문서만 바꿨고 동작은 그대로입니다`), '');
+  assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음:   `), /이유를 적어야/);
+  assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음:`), /이유를 적어야/);
+});
+
+test('a run-check item with command and output passes', () => {
+  assert.strictEqual(runCheck(`${prose}\n- 실행 확인: \`node a.js\`\n\`\`\`\nok 3\n\`\`\``), '');
 });
 
 test('a complete Korean body that closes its own task passes', () => {
