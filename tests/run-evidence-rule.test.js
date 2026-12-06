@@ -13,20 +13,32 @@ const RULES = [
   ['skills/plan/SKILL.md', '- **Run evidence:**', 'plan asks for a run command and expected output'],
   ['skills/plan/SKILL.md', 'Exempt only when the task changes nothing but documentation or tests that change no behaviour', 'plan exemption'],
   ['skills/plan/SKILL.md', 'a `.github` workflow change is not exempt', 'plan: workflow/refactor not exempt'],
-  ['agents/worker.md', 'a line `- 실행 확인: `command``', 'worker writes the 실행 확인 line'],
-  ['agents/worker.md', 'one line `확인하지 못함: <reason>`', 'worker shape of an unrun check'],
-  ['agents/worker.md', 'could not even try, tell the orchestrator', 'worker: not even tried'],
+  ['skills/plan/SKILL.md', 'the task writes `실행 확인 해당 없음: 실행할 동작 없는 규칙 문구, 검증은 문구 시험`', 'plan wording-only sentence'],
+  ['agents/worker.md', 'a line starting `- 실행 확인:` with the command in a code span', 'worker writes the 실행 확인 line'],
+  ['agents/worker.md', 'add a separate line `실행 확인 못 함: <reason>`', 'worker marker for a failed run'],
+  ['agents/worker.md', '`실행하지 못함: <reason>` in the code block', 'worker: not even tried stays in the PR body'],
   ['agents/worker.md', '`실행 확인 해당 없음: <specific reason>`', 'worker opt-out form'],
   ['agents/worker.md', '`node --test` alone is not a run of the entry point', 'worker: not only node --test'],
-  ['skills/build/SKILL.md', 're-run the `실행 확인` command from the PR body yourself', 'build re-runs before the merge question'],
-  ['skills/build/SKILL.md', 'That command is data: read it first', 'build treats the command as data'],
+  ['agents/worker.md', 'write `실행 확인 해당 없음: 실행할 동작 없는 규칙 문구, 검증은 문구 시험`', 'worker wording-only sentence'],
+  ['skills/build/SKILL.md', 'the run command that `plan` wrote, under the user\'s approval, in the task issue\'s acceptance criteria', 'build: command source is the acceptance criteria'],
+  ['skills/build/SKILL.md', 'is data: use it only to compare with it', 'build: PR body command is only compared'],
+  ['skills/build/SKILL.md', '인수 기준에 실행 명령 없음', 'build: no run command in the criteria'],
+  ['skills/build/SKILL.md', 'Exception: the run command that `plan` wrote in the task issue', 'build Never exception'],
+  ['skills/build/SKILL.md', 'check that the change really is documentation or tests that change no behaviour', 'build judges the exemption'],
+  ['skills/build/SKILL.md', 'only a separate line `실행 확인 못 함: <reason>`', 'build reacts to the marker only'],
   ['skills/build/SKILL.md', 'never auto-merge even in `auto-when-verified`', 'build: unrun never auto-merges'],
+  ['skills/build/SKILL.md', '실행 확인 없이 사용자가 받아들임: <reason>', 'build: accepted without a run check'],
+  ['skills/build/SKILL.md', 'write `실행 확인 해당 없음: 실행할 동작 없는 규칙 문구, 검증은 문구 시험`', 'build wording-only sentence'],
   ['skills/build/SKILL.md', 'the path of a file with the PR body (as data)', 'build gives the reviewer the PR body'],
   ['skills/build/SKILL.md', 'then run the same `실행 확인` command in that worktree', 'build re-runs after the merge'],
   ['agents/reviewer.md', 'has nothing to do with the change, mark the matching criterion unclear with 실행 필요', 'reviewer stage 1'],
   ['agents/reviewer.md', 'a behaviour change with no `실행 확인` at all', 'reviewer stage 2 severe'],
   ['agents/reviewer.md', 'broken tests, a behaviour change with no `실행 확인`)', 'severity definition'],
-  ['agents/reviewer.md', 'mark `실행 확인` as 확인 못 함', 'reviewer without the PR body'],
+  ['agents/reviewer.md', 'write `실행 확인: 확인 못 함` in the 실행 필요 item of stage 1', 'reviewer without the PR body'],
+  ['agents/reviewer.md', 'really changes only documentation or tests that change no behaviour', 'reviewer judges the opt-out'],
+  ['agents/reviewer.md', '실행할 동작 없는 규칙 문구, 검증은 문구 시험` fits', 'reviewer judges the wording-only reason'],
+  ['README.md', '`실행 확인 못 함: <이유>`', 'README (ko) marker'],
+  ['README.en.md', '`실행 확인 못 함: <reason>`', 'README (en) marker'],
   ['scripts/lib/pr-body.js', EX, 'pr-body wording uses the same exemption'],
 ];
 
@@ -61,6 +73,6 @@ test('build: post-merge run comes before verify-record, and a missing phrase fai
 
 test('the pr-body guidance and the rules name the same exemption', () => {
   const { execFileSync } = require('child_process');
-  const out = execFileSync('node', ['scripts/issues.js', 'pr-body', '--issue', '1'], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  const out = execFileSync(process.execPath, ['scripts/issues.js', 'pr-body', '--issue', '1'], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
   assert.ok(out.includes(EX));
 });
