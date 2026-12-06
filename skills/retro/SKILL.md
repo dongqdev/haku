@@ -21,9 +21,9 @@ At the start, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/banner.js" "RETRO"` once 
 
 A retro is about ONE story. `/haku:retro` takes the story number N (and the repository the story lives in); Gather reads the closed children (tasks and milestones) of that story. When it is started by hand without a number, ask with a choice question which closed story from `issues.js retro-due` it is for, with a last option "none: a general retro without a marker" (then step 4 does not run `retro-done`).
 
-Read, do not summarize from memory: the worker-summary comments and verification comments on the issues closed since the last retro (`gh issue view <n> --comments`), the review comments on the merged pull requests, and what the user said went wrong or was clumsy in this session. Quote the source (issue or PR number) for every item.
+Read the worker-summary and verification comments on the issues closed since the last retro (`gh issue view <n> --comments`), the review comments on the merged pull requests, and what the user said went wrong in this session. Quote the source (issue or PR number) for every item.
 
-Also read `issues.js corrections list` (correction sentences the user saved by hand during earlier sessions). Show each saved sentence to the user one line at a time with a choice question, the recommended option first, written as literal UTF-8 Korean: "교훈으로 쓴다 (Recommended)" or "버린다". Only the sentences chosen go through the sort below; the others are not used.
+Also read `issues.js corrections list` (correction sentences the user saved by hand). Show each one to the user with a choice question: "교훈으로 쓴다 (Recommended)" or "버린다". Only the sentences chosen go through the sort below.
 
 ## 2. Sort
 
