@@ -69,18 +69,35 @@ function sectionBody(text, name) {
 // The check only looks for the shape (a code-span command on the line, a non-empty code block); whether the
 // command really exercises the change is for the orchestrator and the reviewer to judge.
 function runCheckProblems(content) {
-  const text = content.replace(/\u200b/g, '');
-  const lines = text.split(/\r?\n/);
-  const optOut = lines.map(l => l.match(/^\s*(?:[-*]\s+)?실행 확인 해당 없음\s*:(.*)$/)).find(Boolean);
-  if (optOut) {
-    if (optOut[1].replace(/\s/g, '').length < 3) return ['"실행 확인 해당 없음:" 줄에는 이유를 적어야 합니다'];
-    return [];
+  // Walk line by line, pairing fences (a closing fence is the same character and at least as long), so only
+  // lines outside any fence count as items and only a non-empty fenced block counts as an output excerpt.
+  const outside = [];
+  const blocks = [];
+  let open = null;
+  for (const line of content.replace(/\u200b/g, '').split(/\r?\n/)) {
+    const m = line.match(/^\s*(`{3,}|~{3,})/);
+    if (open === null) {
+      if (m) open = { ch: m[1][0], len: m[1].length, text: '' };
+      else outside.push(line);
+    } else if (m && m[1][0] === open.ch && m[1].length >= open.len && line.trim() === m[1]) {
+      blocks.push(open.text);
+      open = null;
+    } else open.text += `${line}\n`;
   }
-  const line = lines.map(l => l.match(/^\s*(?:[-*]\s+)?실행 확인\s*:(.*)$/)).find(Boolean);
-  if (!line) return ['"## 테스트"에 "실행 확인:" 항목이 없습니다 (동작이 바뀌지 않으면 "실행 확인 해당 없음: <이유>")'];
+  if (open !== null) blocks.push(open.text);
+
+  const optOuts = outside.map(l => l.match(/^\s*(?:[-*]\s+)?실행 확인 해당 없음\s*:(.*)$/)).filter(Boolean);
+  const runs = outside.map(l => l.match(/^\s*(?:[-*]\s+)?실행 확인\s*:(.*)$/)).filter(Boolean);
+  if (optOuts.length && runs.length) return ['"실행 확인 해당 없음:"과 "실행 확인:"이 함께 있어 서로 모순입니다'];
+  if (optOuts.length) {
+    // A placeholder copied from the guide ("<이유>"), dots and punctuation are not a reason.
+    const reason = optOuts[0][1].replace(/<[^>]*>/g, '').replace(/[\s\p{P}\p{S}]/gu, '');
+    return reason.length < 3 ? ['"실행 확인 해당 없음:" 줄에는 이유를 적어야 합니다 (<이유> 같은 자리표시자나 문장부호만으로는 안 됩니다)'] : [];
+  }
+  if (!runs.length) return ['"## 테스트"에 "실행 확인:" 항목이 없습니다 (동작이 바뀌지 않으면 "실행 확인 해당 없음: <이유>")'];
   const problems = [];
-  if (!/`[^`\n]+`/.test(line[1])) problems.push('"실행 확인:" 줄에 직접 실행한 명령이 코드(`...`)로 없습니다');
-  if (!/```[^\n]*\n[\s\S]*?\S[\s\S]*?```|~~~[^\n]*\n[\s\S]*?\S[\s\S]*?~~~/.test(text)) problems.push('"실행 확인:"에 붙인 출력 발췌(코드 블록)가 없습니다');
+  if (!/`[^`\n]+`/.test(runs[0][1])) problems.push('"실행 확인:" 줄에 직접 실행한 명령이 코드(`...`)로 없습니다');
+  if (!blocks.some(t => t.trim() !== '')) problems.push('"실행 확인:"에 붙인 출력 발췌(코드 블록)가 없습니다');
   return problems;
 }
 

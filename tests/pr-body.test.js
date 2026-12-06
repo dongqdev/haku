@@ -131,3 +131,25 @@ test('Korean written in indented sub-list items counts', () => {
   });
   assert.deepStrictEqual(checkBody(body, 3), { ok: true, problems: [] });
 });
+
+test('a copied placeholder, dots or punctuation are not an opt-out reason', () => {
+  for (const r of ['<이유>', '...', '…', '<사유> .', '-- !!']) {
+    assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음: ${r}`), /이유를 적어야/, r);
+  }
+});
+
+test('run-check lines inside a code fence do not count', () => {
+  assert.match(runCheck(`${prose}\n\`\`\`\n실행 확인: \`node a.js\`\nok\n\`\`\``), /항목이 없습니다/);
+  assert.match(runCheck(`${prose}\n\`\`\`\n실행 확인 해당 없음: 문서만 바꿨습니다\n\`\`\``), /항목이 없습니다/);
+});
+
+test('an opt-out together with a run-check line is a contradiction', () => {
+  assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음: 문서만 바꿨습니다\n- 실행 확인: \`node a.js\`\n\`\`\`\nok\n\`\`\``), /모순/);
+});
+
+test('two empty blocks or an empty four-backtick fence are no output excerpt', () => {
+  const head = `${prose}\n- 실행 확인: \`node a.js\``;
+  assert.match(runCheck(`${head}\n\`\`\`\n\`\`\`\n\`\`\`\n\n\`\`\``), /출력 발췌/);
+  assert.match(runCheck(`${head}\n\`\`\`\`\n\`\`\`\`\n`), /출력 발췌/);
+  assert.strictEqual(runCheck(`${head}\n\`\`\`\n\`\`\`\n\`\`\`\nok\n\`\`\``), '');
+});
