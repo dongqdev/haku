@@ -11,7 +11,12 @@ const { createSandbox, startWorker, GH_SKIP } = require('./scenario-helpers');
 
 const filled = body => body
   .split(/\r?\n/)
-  .map(line => (line.startsWith('<!--') ? '이 항목에는 한글로 쓴 충분한 설명이 들어 있습니다.' : line))
+  .map(line => {
+    if (line.startsWith('<!--')) return '이 항목에는 한글로 쓴 충분한 설명이 들어 있습니다.';
+    // the skeleton's run-check item needs a command in code and an output block (the pr-check form check)
+    if (/^- 실행 확인:\s*$/.test(line)) return '- 실행 확인: `node scripts/issues.js pr-state --issue 71`\n```\n{"state":"none"}\n```';
+    return line;
+  })
   .join('\n');
 
 test('with a push-blocking hook the worker stops at a local commit and continues with pr-body and pr-check --file', { skip: GH_SKIP }, t => {
