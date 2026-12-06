@@ -5,13 +5,15 @@ const {
   parentOf,
   prRefs,
   checklistNumbers,
-  ACCEPTED_CLOSE_MARKER
+  ACCEPTED_CLOSE_MARKER,
+  TRUSTED_ASSOCIATIONS,
+  isTrustedAuthor
 } = require('./model');
 
 // Who may leave the "closed on purpose" record: people with write access. The agent works under the user's own
 // login and counts as one of them, so this keeps strangers out; that the user was really asked is the build
 // skill's rule, which accept-close backs with an explicit --user-approved flag.
-const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+const TRUSTED = TRUSTED_ASSOCIATIONS;
 
 // Close what merged but stayed open. Evidence is the host's merge state of a PR
 // into the default branch, never the wording of a PR body alone: a task is closed
@@ -55,7 +57,7 @@ function closureDetail(host, number, base, mergedAt) {
       if (by.type === 'none' && completed && mergedAt !== undefined && closedAt !== null && closedAt >= mergedAt
         && (reopenedAt === null || reopenedAt < mergedAt)) return 'merged';
       // The record counts only when it is the first line of a comment made after the last close.
-      const accepted = host.listComments(number).some(c => TRUSTED.has(c.authorAssociation)
+      const accepted = host.listComments(number).some(c => isTrustedAuthor(c)
         && /^\s*<!-- haku:accepted-close -->[ \t]*(\r?\n|$)/.test(String(c.body))
         && (closedAt === null || (c.createdAt && Date.parse(c.createdAt) >= closedAt)));
       if (accepted) return 'accepted';
