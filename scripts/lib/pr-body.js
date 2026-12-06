@@ -106,7 +106,7 @@ function runCheckProblems(content) {
     const reason = optOuts[0][1].replace(/<(?:이유|사유)>/g, '').replace(/[\s\p{P}\p{S}]/gu, '');
     return reason.length < 3 ? ['"실행 확인 해당 없음:" 줄에는 이유를 적어야 합니다 (<이유> 같은 자리표시자나 문장부호만으로는 안 됩니다)'] : [];
   }
-  if (!runs.length) return ['"## 테스트"에 "실행 확인:" 항목이 없습니다 (동작이 바뀌지 않는 문서·테스트만 바뀜(두 manifest의 버전 줄은 제외)일 때만 "실행 확인 해당 없음: <이유>")'];
+  if (!runs.length) return ['"## 테스트"에 "실행 확인:" 항목이 없습니다 (동작이 바뀌지 않는 문서·테스트만 바뀜(두 manifest의 버전 줄은 제외)일 때만 "실행 확인 해당 없음: <이유>", 스킬·에이전트 문구만 바뀌고 부를 명령이 없으면 "실행 확인 해당 없음: 실행할 동작 없는 규칙 문구, 검증은 문구 시험")'];
   const problems = [];
   if (!/`[^`\n]+`/.test(runs[0][1])) problems.push('"실행 확인:" 줄에 직접 실행한 명령이 코드(`...`)로 없습니다');
   if (!blocks.some(t => t.trim() !== '')) problems.push('"실행 확인:"에 붙인 출력 발췌(코드 블록)가 없습니다');
