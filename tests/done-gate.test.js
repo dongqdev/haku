@@ -10,7 +10,7 @@ function host({ state = 'closed', prs = [], comments = [] } = {}) {
     defaultBranch: () => 'main',
     getIssue: n => { if (n !== 5) throw new Error('not found'); return { number: 5, state, body: '', labels: [] }; },
     listMergedPrs: () => prs,
-    listComments: () => comments.map(body => ({ body }))
+    listComments: () => comments.map(c => (typeof c === 'string' ? { body: c, authorAssociation: 'OWNER' } : c))
   };
 }
 
@@ -74,4 +74,27 @@ test('the gate reads the issue by number, so a freshly closed issue is not seen 
 
 test('an issue that cannot be read is reported as not found, never as a pass', () => {
   assert.deepStrictEqual(doneCheck(host({ prs: [mergedPr], comments: [summary, passed] }), 77).missing, ['issue-not-found']);
+});
+
+test('a verification marker from an author without write access does not count, and the reason is shown', () => {
+  for (const authorAssociation of ['NONE', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'MANNEQUIN', undefined]) {
+    const r = doneCheck(host({ prs: [mergedPr], comments: [summary, { body: passed, authorAssociation }] }), 5);
+    assert.strictEqual(r.ok, false, String(authorAssociation));
+    assert.match(r.missing[0], /^post-merge-verification .*not an owner, member or collaborator/);
+    assert.match(r.reasons['post-merge-verification'], /not counted/);
+  }
+});
+
+test('a marker from an owner, member or collaborator counts, even beside a stranger marker', () => {
+  for (const authorAssociation of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+    const r = doneCheck(host({ prs: [mergedPr], comments: [summary, { body: passed, authorAssociation: 'NONE' }, { body: passed, authorAssociation }] }), 5);
+    assert.deepStrictEqual(r.missing, [], authorAssociation);
+    assert.strictEqual(r.ok, true);
+  }
+});
+
+test('with no marker at all the reason says none was found', () => {
+  const r = doneCheck(host({ prs: [mergedPr], comments: [summary] }), 5);
+  assert.deepStrictEqual(r.missing, ['post-merge-verification']);
+  assert.match(r.reasons['post-merge-verification'], /no passing verification marker/);
 });

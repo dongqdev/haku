@@ -148,6 +148,13 @@ const RETRO_MARKER = '<!-- haku:retro -->';
 const ACCEPTED_CLOSE_MARKER = '<!-- haku:accepted-close -->';
 const VERIFIED_PREFIX = '<!-- haku:verified';
 
+// Who may write a record that decides something (accept-close, verified): people with write access. The agent works
+// under the user's own login and counts as one of them, so this keeps strangers out.
+const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+function isTrustedAuthor(comment) {
+  return Boolean(comment) && TRUSTED_ASSOCIATIONS.has(comment.authorAssociation);
+}
+
 function verifiedMarker({ kind, status, sha }) {
   return `${VERIFIED_PREFIX} kind=${kind} status=${status} sha=${sha || 'unknown'} -->`;
 }
@@ -202,6 +209,8 @@ module.exports = {
   ACCEPTED_CLOSE_MARKER,
   verifiedMarker,
   parseVerifiedMarker,
+  TRUSTED_ASSOCIATIONS,
+  isTrustedAuthor,
   slugify,
   stripNonClaims
 };

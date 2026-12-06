@@ -1,6 +1,6 @@
 'use strict';
 
-const { prRefs, SUMMARY_MARKER, parseVerifiedMarker } = require('./model');
+const { prRefs, SUMMARY_MARKER, parseVerifiedMarker, isTrustedAuthor } = require('./model');
 const { harnessField } = require('./evidence');
 
 // A worker may be deleted only when all of this holds for its task issue:
@@ -29,19 +29,31 @@ function doneCheck(host, issueNumber) {
   const comments = host.listComments(issueNumber);
   const wantsT1 = String(harnessField(issue.body, 'Verify-Kind')).toUpperCase() === 'T1';
   if (!comments.some(c => String(c.body).includes(SUMMARY_MARKER))) missing.push('worker-summary');
-  const verified = comments
-    .map(c => parseVerifiedMarker(c.body))
-    .filter(Boolean)
-    .some(v => v.status === 'pass' && (!wantsT1 || v.kind === 'T1'));
-  if (!verified) missing.push('post-merge-verification');
+  // A pass counts only when written by someone with write access; a marker from anyone else (or from an unknown
+  // author) is set aside and named in `reasons`.
+  const passes = comments
+    .map(c => ({ c, v: parseVerifiedMarker(c.body) }))
+    .filter(x => x.v && x.v.status === 'pass' && (!wantsT1 || x.v.kind === 'T1'));
+  const verified = passes.some(x => isTrustedAuthor(x.c));
+  const reasons = {};
+  if (!verified) {
+    const ignored = passes.length;
+    // The cause rides in the entry itself, because the text output of done-check and the refusal of worker-rm print `missing` only.
+    missing.push(ignored ? 'post-merge-verification (marker not counted: author is not an owner, member or collaborator)' : 'post-merge-verification');
+    reasons['post-merge-verification'] = ignored
+      ? `${ignored} verification marker(s) found but not counted: the author is not an owner, member or collaborator of the repository (or is unknown)`
+      : 'no passing verification marker' + (wantsT1 ? ' of kind T1' : '') + ' found';
+  }
 
-  return {
+  const result = {
     ok: missing.length === 0,
     missing,
     base,
     pr: merged ? merged.number : null,
     prHead: merged ? merged.headRefOid || null : null
   };
+  if (Object.keys(reasons).length) result.reasons = reasons;
+  return result;
 }
 
 module.exports = { doneCheck };
