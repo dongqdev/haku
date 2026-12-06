@@ -28,17 +28,29 @@ function withoutComments(text) {
 
 // Lines inside a fenced code block (``` or ~~~) get a zero-width mark so a "## ..." line in an
 // example is not read as a section heading. The text itself stays, so it still counts as content.
+// One fence rule for the whole file (CommonMark): an opening line is 3+ backticks or tildes, and a backtick
+// fence's info string may not contain a backtick (so a one-line ```x``` is inline code, not a fence). A
+// closing line is the same character, at least as long, with nothing after it.
+function fenceOpen(line) {
+  const m = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
+  if (!m || (m[1][0] === '`' && m[2].includes('`'))) return null;
+  return { ch: m[1][0], len: m[1].length };
+}
+
+function fenceCloses(open, line) {
+  const m = line.match(/^\s*(`{3,}|~{3,})\s*$/);
+  return Boolean(m) && m[1][0] === open.ch && m[1].length >= open.len;
+}
+
 function maskFences(text) {
-  let fence = null;
+  let open = null;
   return text.split(/\r?\n/).map(line => {
-    const m = line.match(/^\s*(```+|~~~+)/);
-    if (m) {
-      const mark = m[1][0];
-      if (fence === null) fence = mark;
-      else if (fence === mark) fence = null;
-      return `\u200b${line}`;
+    if (open === null) {
+      open = fenceOpen(line);
+      return open ? `\u200b${line}` : line;
     }
-    return fence === null ? line : `\u200b${line}`;
+    if (fenceCloses(open, line)) open = null;
+    return `\u200b${line}`;
   }).join('\n');
 }
 
@@ -75,11 +87,11 @@ function runCheckProblems(content) {
   const blocks = [];
   let open = null;
   for (const line of content.replace(/\u200b/g, '').split(/\r?\n/)) {
-    const m = line.match(/^\s*(`{3,}|~{3,})/);
     if (open === null) {
-      if (m) open = { ch: m[1][0], len: m[1].length, text: '' };
+      const o = fenceOpen(line);
+      if (o) open = { ...o, text: '' };
       else outside.push(line);
-    } else if (m && m[1][0] === open.ch && m[1].length >= open.len && line.trim() === m[1]) {
+    } else if (fenceCloses(open, line)) {
       blocks.push(open.text);
       open = null;
     } else open.text += `${line}\n`;
@@ -91,7 +103,7 @@ function runCheckProblems(content) {
   if (optOuts.length && runs.length) return ['"실행 확인 해당 없음:"과 "실행 확인:"이 함께 있어 서로 모순입니다'];
   if (optOuts.length) {
     // A placeholder copied from the guide ("<이유>"), dots and punctuation are not a reason.
-    const reason = optOuts[0][1].replace(/<[^>]*>/g, '').replace(/[\s\p{P}\p{S}]/gu, '');
+    const reason = optOuts[0][1].replace(/<(?:이유|사유)>/g, '').replace(/[\s\p{P}\p{S}]/gu, '');
     return reason.length < 3 ? ['"실행 확인 해당 없음:" 줄에는 이유를 적어야 합니다 (<이유> 같은 자리표시자나 문장부호만으로는 안 됩니다)'] : [];
   }
   if (!runs.length) return ['"## 테스트"에 "실행 확인:" 항목이 없습니다 (동작이 바뀌지 않으면 "실행 확인 해당 없음: <이유>")'];

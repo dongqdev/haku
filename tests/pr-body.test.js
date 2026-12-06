@@ -153,3 +153,26 @@ test('two empty blocks or an empty four-backtick fence are no output excerpt', (
   assert.match(runCheck(`${head}\n\`\`\`\`\n\`\`\`\`\n`), /출력 발췌/);
   assert.strictEqual(runCheck(`${head}\n\`\`\`\n\`\`\`\n\`\`\`\nok\n\`\`\``), '');
 });
+
+test('a one-line ```x``` is inline code, not a fence', () => {
+  const body = `${prose}\n- 실행 확인: \`node a.js\`\n\`\`\`x\`\`\`\n통과했습니다\n\`\`\`x\`\`\``;
+  assert.match(runCheck(body), /출력 발췌/);
+});
+
+test('a real reason in angle brackets is accepted, only the guide placeholders are not', () => {
+  assert.strictEqual(runCheck(`${prose}\n- 실행 확인 해당 없음: <docs/x.md 오타 수정>`), '');
+  assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음: <이유>`), /이유를 적어야/);
+});
+
+test('tilde fences, unclosed fences, CRLF bodies and the 3-character reason boundary', () => {
+  const head = `${prose}\n- 실행 확인: \`node a.js\``;
+  assert.strictEqual(runCheck(`${head}\n~~~\nok\n~~~`), '');
+  assert.match(runCheck(`${head}\n~~~\n\n~~~`), /출력 발췌/);
+  assert.match(runCheck(`${prose}\n~~~\n실행 확인: \`node a.js\`\nok\n~~~`), /항목이 없습니다/);
+  assert.doesNotMatch(runCheck(`${head}\n\`\`\`\nunclosed output`), /출력 발췌/);
+  assert.match(runCheck(`${head}\n\`\`\`\n`), /출력 발췌/);
+  assert.strictEqual(runCheck(`${head}\n\`\`\`\nok\n\`\`\``.replace(/\n/g, '\r\n')), '');
+  assert.match(runCheck(`${head}\n\`\`\`\n\n\`\`\``.replace(/\n/g, '\r\n')), /출력 발췌/);
+  assert.strictEqual(runCheck(`${prose}\n- 실행 확인 해당 없음: 문서만`), '');
+  assert.match(runCheck(`${prose}\n- 실행 확인 해당 없음: 문서`), /이유를 적어야/);
+});
