@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { startEvidence } = require('./evidence');
@@ -51,18 +52,68 @@ function checkTamper({ cwd, base, testFile = DEFAULT_TEST_FILE }) {
   return { deleted, weakened };
 }
 
+const DEFAULT_TIMEOUT_MS = 600000;
+const MAX_TIMEOUT_MS = 6 * 60 * 60 * 1000;
+
+function checkTimeout(value, what) {
+  let n = value;
+  if (typeof value === 'string') n = /^\d+$/.test(value) ? Number(value) : NaN; // digits only: no 1e3, 0x10, 1.5
+  if (!Number.isInteger(n) || n < 1 || n > MAX_TIMEOUT_MS) {
+    throw new Error(`${what} must be an integer from 1 to ${MAX_TIMEOUT_MS} (milliseconds), got ${typeof value === 'string' ? JSON.stringify(value) : String(value)}`);
+  }
+  return n;
+}
+
+// Runs in its own node process so the command gets its own process group and the whole group can be killed on
+// timeout, on a signal, or when this runner loses its parent (spawnSync alone kills only the direct child). The
+// result goes through a file, not stdout, so nothing can be cut off by exiting early. Output is capped to its tail.
+// On Windows the tree is stopped with taskkill /T /F; that path is not exercised by the tests.
+const RUNNER = `
+const o = JSON.parse(process.argv[1]);
+const fs = require('fs');
+const { spawn, spawnSync } = require('child_process');
+const win = process.platform === 'win32';
+const CAP = 32 * 1024 * 1024;
+let out = '', err = '', done = false;
+const kill = () => { try { if (win) spawnSync('taskkill', ['/pid', String(c.pid), '/T', '/F']); else process.kill(-c.pid, 'SIGKILL'); } catch (e) { try { c.kill('SIGKILL'); } catch (e2) {} } };
+const finish = r => { if (done) return; done = true; fs.writeFileSync(o.resultFile, JSON.stringify({ stdout: out, stderr: err, ...r })); process.exit(0); };
+const c = spawn(o.bin, o.args, { cwd: o.cwd, shell: o.shell, detached: !win, stdio: ['ignore', 'pipe', 'pipe'] });
+c.stdout.setEncoding('utf8'); c.stderr.setEncoding('utf8');
+c.stdout.on('data', d => { out += d; if (out.length > CAP) out = out.slice(-CAP); });
+c.stderr.on('data', d => { err += d; if (err.length > CAP) err = err.slice(-CAP); });
+c.on('error', e => finish({ status: null, error: e.message }));
+c.on('close', (status, signal) => finish({ status, signal }));
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { kill(); process.exit(1); });
+const parent = process.ppid;
+setInterval(() => { if (process.ppid !== parent) { kill(); process.exit(1); } }, 500).unref();
+setTimeout(() => { kill(); finish({ status: null, timedOut: true }); }, o.timeoutMs);
+`;
+
 function spawnProfile(cmd, cwd, timeoutMs) {
   const [bin, ...args] = cmd;
   // Windows ships npm/npx/pnpm/yarn as .cmd shims that cannot be spawned without a shell.
   // Commands come from the base-branch config (reviewed), not from issue text.
   const shim = process.platform === 'win32' && /^(npm|npx|pnpm|yarn)$/i.test(bin);
-  return spawnSync(bin, args, {
-    cwd,
-    encoding: 'utf8',
-    shell: shim,
-    timeout: timeoutMs,
-    maxBuffer: 64 * 1024 * 1024
-  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haku-verify-'));
+  const resultFile = path.join(dir, 'result.json');
+  try {
+    const r = spawnSync(process.execPath, ['-e', RUNNER, JSON.stringify({ bin, args, cwd, shell: shim, timeoutMs, resultFile })], {
+      encoding: 'utf8',
+      timeout: timeoutMs + 15000,
+      maxBuffer: 1024 * 1024
+    });
+    try {
+      const res = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
+      return { ...res, error: res.error ? new Error(res.error) : undefined };
+    } catch (e) {
+      const why = r.error && r.error.code === 'ETIMEDOUT' ? `the runner did not finish within ${(timeoutMs + 15000) / 1000}s and was stopped`
+        : r.error ? r.error.message
+        : `the runner exited ${r.status === null ? `by signal ${r.signal}` : r.status} without a result${r.stderr ? `: ${r.stderr.trim().slice(-300)}` : ''}`;
+      return { status: null, stdout: '', stderr: '', runnerFailure: why };
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function countTests(output, pattern) {
@@ -105,7 +156,7 @@ function notInstalled(dir, names) {
 // pass   : exit 0, enough tests ran, no test file deleted or net-shrunk
 // review : exit 0 but a test file lost more lines than it gained (orchestrator must look)
 // fail   : non-zero exit, too few tests ran, or a test file was deleted
-function verify({ profile, cwd, base, trustWorkingCopy = false, timeoutMs = 600000 }) {
+function verify({ profile, cwd, base, trustWorkingCopy = false, timeoutMs }) {
   const config = loadConfig({ cwd, base, trustWorkingCopy });
   const p = config.profiles[profile];
   if (!p) throw new Error(`unknown verify profile "${profile}" (defined: ${Object.keys(config.profiles).join(', ') || 'none'})`);
@@ -114,16 +165,21 @@ function verify({ profile, cwd, base, trustWorkingCopy = false, timeoutMs = 6000
     throw new Error(`profile "${profile}": minTests needs countPattern (regex with one capture group)`);
   }
 
+  const limit = checkTimeout(timeoutMs !== undefined ? timeoutMs : p.timeoutMs !== undefined ? p.timeoutMs : DEFAULT_TIMEOUT_MS,
+    timeoutMs !== undefined ? '--timeout-ms' : `profile "${profile}": timeoutMs`);
+
   const finish = startEvidence({ cwd, profile, base, trustWorkingCopy });
   const runDir = path.join(cwd, p.cwd || '.');
-  const run = spawnProfile(p.cmd, runDir, timeoutMs);
+  const run = spawnProfile(p.cmd, runDir, limit);
   const output = `${run.stdout || ''}${run.stderr || ''}`;
   const exitCode = run.status === null ? -1 : run.status;
   const testCount = countTests(output, p.countPattern);
   const tamper = checkTamper({ cwd, base, testFile: p.testFilePattern ? new RegExp(p.testFilePattern, 'i') : DEFAULT_TEST_FILE });
 
   const reasons = [];
-  if (exitCode !== 0) reasons.push(`command exited ${exitCode}`);
+  if (run.runnerFailure) reasons.push(`verify runner failed (not a test result): ${run.runnerFailure}`);
+  else if (run.timedOut) reasons.push(`timed out after ${limit / 1000}s (limit ${limit} ms; raise it with --timeout-ms or the profile's timeoutMs)`);
+  else if (exitCode !== 0) reasons.push(`command exited ${exitCode}`);
   // Said next to the failure, never instead of it: the status stays fail.
   const missing = exitCode !== 0 ? notInstalled(runDir, missingPackages(output)) : [];
   if (missing.length) {
@@ -147,4 +203,4 @@ function verify({ profile, cwd, base, trustWorkingCopy = false, timeoutMs = 6000
   return { ...result, ...finish(result) };
 }
 
-module.exports = { verify, loadConfig, checkTamper, countTests, CONFIG_PATH };
+module.exports = { verify, checkTimeout, loadConfig, checkTamper, countTests, CONFIG_PATH };

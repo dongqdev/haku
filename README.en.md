@@ -178,4 +178,6 @@ tests/            node --test tests/*.test.js
 
 `cmd` is an argument array (no shell). `countPattern` has one capture group that reads the number of tests that ran.
 
+Optional `timeoutMs` (1 to 21600000, default 600000) limits the command in milliseconds, or pass `--timeout-ms`; on timeout the whole process tree is killed (Windows uses `taskkill /T`, untested).
+
 </details>

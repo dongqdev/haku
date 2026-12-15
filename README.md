@@ -178,4 +178,6 @@ tests/            node --test tests/*.test.js
 
 `cmd`는 인자 배열입니다(셸을 쓰지 않음). `countPattern`에는 실행된 테스트 수를 읽는 캡처 그룹이 하나 있습니다.
 
+`timeoutMs`(선택, 1~21600000, 기본 600000)은 검증 명령의 제한 시간(밀리초)이며 `--timeout-ms`로도 정합니다. 시간이 지나면 자식 프로세스까지 종료합니다(Windows는 `taskkill /T`를 쓰며 시험하지 못했습니다).
+
 </details>

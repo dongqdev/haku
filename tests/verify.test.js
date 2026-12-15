@@ -869,3 +869,12 @@ test('a missing or unusable package.json gives no note and does not break verify
     assert.deepStrictEqual(environmentNote(r), [], String(pkg));
   }
 });
+
+test('timeout limit validation: positive integer with an upper bound', () => {
+  const { checkTimeout } = require('../scripts/lib/verify');
+  assert.strictEqual(checkTimeout(1, 'x'), 1);
+  assert.strictEqual(checkTimeout(21600000, 'x'), 21600000);
+  assert.strictEqual(checkTimeout('250', 'x'), 250);
+  assert.throws(() => checkTimeout('abc', 'x'), /got "abc"/);
+  for (const bad of [0, -1, 1.5, NaN, null, 21600001, 'abc', '1e3', '0x10', '1.5', '-5', '']) assert.throws(() => checkTimeout(bad, 'x'), /integer from 1 to 21600000/);
+});
