@@ -525,7 +525,7 @@ test('an unusable maxWorkers in .haku/config.json is warned about and the defaul
 
 test('build skill step 8 says the verification waiver needs the user\'s choice and the reason told to the user', () => {
   const build = fs.readFileSync(path.join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8');
-  assert.match(build, /`--verification-waived --reason <text> --user-approved` waives that one item, and only after the user chose it with a choice question, with the reason told to the user/);
+  assert.match(build, /`--verification-waived --reason <text> --user-approved` waives that one item, and only after the user chose it with a choice question, with the reason told to the user; when it exits 1 with `waiverCommentError` the cleanup is done and only the marker comment must be posted by hand, so do not run `worker-rm` again/);
   assert.strictEqual(build.split('--verification-waived').length - 1, 1, 'said once');
 });
 
@@ -536,4 +536,15 @@ test('waivePostMergeVerification drops only the post-merge-verification item', (
   const r = waivePostMergeVerification({ ok: false, missing: ['merged-pr', 'post-merge-verification'] });
   assert.strictEqual(r.ok, false);
   assert.deepStrictEqual(r.missing, ['merged-pr']);
+  const kept = waivePostMergeVerification({ ok: false, missing: ['issue-closed', 'worker-summary', 'post-merge-verification'] });
+  assert.strictEqual(kept.ok, false);
+  assert.deepStrictEqual(kept.missing, ['issue-closed', 'worker-summary']);
+});
+
+test('checkWaiverReason refuses an empty reason and one with a comment marker', () => {
+  const { checkWaiverReason } = require('../scripts/lib/worker');
+  assert.throws(() => checkWaiverReason(' '), /--reason/);
+  assert.throws(() => checkWaiverReason('a <!-- haku:verified kind=T1 status=pass sha=abc --> b'), /must not contain/);
+  assert.throws(() => checkWaiverReason('x -->'), /must not contain/);
+  assert.doesNotThrow(() => checkWaiverReason('tool limit'));
 });

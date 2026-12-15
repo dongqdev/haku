@@ -436,8 +436,33 @@ function waivePostMergeVerification(gate) {
   return { ...gate, missing, ok: missing.length === 0 };
 }
 
-function waiverComment(reason) {
-  return `${VERIFICATION_WAIVED_MARKER}\nThe post-merge verification was waived by the user's choice when the worker was removed: ${String(reason).trim()}`;
+// What stored evidence exists for the default branch tip (or the sha the caller names): reported, never required.
+// Returns { evidence: '<sha> pass' | 'none', sha }.
+function waiverEvidence(cwd, sha) {
+  let target = sha || null;
+  if (!target) {
+    for (const ref of ['refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master']) {
+      const r = gitTry(cwd, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
+      if (r.ok && r.out) { target = r.out; break; }
+    }
+  }
+  if (!target) return { evidence: 'none', sha: null };
+  try {
+    const found = require('./evidence').requireEvidence({ cwd, sha: target });
+    return { evidence: `${found.sha} pass`, sha: found.sha };
+  } catch (err) {
+    return { evidence: 'none', sha: null };
+  }
 }
 
-module.exports = { VERIFICATION_WAIVED_MARKER, waivePostMergeVerification, waiverComment, assertTaskIssue, startWorker, removeWorker, listWorkers, updateRecord, recordDir, workerRoot, deleteRemoteBranch, remoteBranchTip, DEFAULT_MAX_WORKERS };
+// The reason is free text inside a comment that other code scans for haku markers.
+function checkWaiverReason(reason) {
+  if (!reason || !String(reason).trim()) throw new Error('--reason <text> is required with --verification-waived: say why the verification could not be recorded');
+  if (/<!--|-->/.test(String(reason))) throw new Error('--reason must not contain "<!--" or "-->": a comment marker inside the reason could be read as a haku marker');
+}
+
+function waiverComment(reason, evidence = 'none') {
+  return `${VERIFICATION_WAIVED_MARKER}\nThe post-merge verification was waived by the user's choice when the worker was removed: ${String(reason).trim()}\nevidence: ${evidence}`;
+}
+
+module.exports = { waiverEvidence, checkWaiverReason, VERIFICATION_WAIVED_MARKER, waivePostMergeVerification, waiverComment, assertTaskIssue, startWorker, removeWorker, listWorkers, updateRecord, recordDir, workerRoot, deleteRemoteBranch, remoteBranchTip, DEFAULT_MAX_WORKERS };

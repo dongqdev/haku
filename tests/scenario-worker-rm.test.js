@@ -144,6 +144,42 @@ test('worker-rm --verification-waived needs --reason and --user-approved, then c
   assert.strictEqual(posted[0].issue, '64');
   assert.match(posted[0].body, /^<!-- haku:verification-waived -->\n/);
   assert.match(posted[0].body, /tool limit; full check passed directly/);
+  assert.match(posted[0].body, /\nevidence: none$/);
+  assert.strictEqual(sb.json(ok).evidence, 'none');
+});
+
+test('worker-rm --verification-waived reports a stored pass of the default branch tip, or one named by --sha', { skip: GH_SKIP }, t => {
+  const sb = createSandbox();
+  t.after(sb.cleanup);
+  const { w } = finishedWorker(sb, 66);
+  const comments = allowComments(sb);
+  sb.setGh({ comments: { 66: [{ body: SUMMARY, association: 'OWNER' }] } });
+  const tip = sb.git(sb.repo, 'rev-parse', 'origin/main').trim();
+  const dir = `${sb.repo}/.git/haku/verify`;
+  sb.write(`${dir}/${tip}.json`, JSON.stringify({ sha: tip, status: 'pass', exitCode: 0 }));
+  const ok = sb.cli('worker-rm', '--issue', '66', '--verification-waived', '--reason', 'tool limit', '--user-approved');
+  assert.strictEqual(ok.status, 0, ok.output);
+  assert.strictEqual(sb.json(ok).evidence, `${tip} pass`);
+  assert.match(comments()[0].body, new RegExp(`\\nevidence: ${tip} pass$`));
+  assert.ok(!fs.existsSync(w.path));
+});
+
+test('worker-rm --verification-waived refuses --abandon and a reason with a comment marker, deleting nothing', { skip: GH_SKIP }, t => {
+  const sb = createSandbox();
+  t.after(sb.cleanup);
+  const { w } = finishedWorker(sb, 67);
+  const comments = allowComments(sb);
+  sb.setGh({ comments: { 67: [{ body: SUMMARY, association: 'OWNER' }] } });
+  const both = sb.cli('worker-rm', '--issue', '67', '--abandon', '--verification-waived', '--reason', 'x', '--user-approved');
+  assert.notStrictEqual(both.status, 0, both.output);
+  assert.match(both.stderr, /cannot be combined/);
+  for (const bad of ['a <!-- haku:accepted-close --> b', 'x -->']) {
+    const r = sb.cli('worker-rm', '--issue', '67', '--verification-waived', '--reason', bad, '--user-approved');
+    assert.notStrictEqual(r.status, 0, r.output);
+    assert.match(r.stderr, /must not contain/);
+  }
+  assert.ok(fs.existsSync(w.path), 'nothing deleted');
+  assert.deepStrictEqual(comments(), []);
 });
 
 test('worker-rm --verification-waived still refuses when the pull request is not merged', { skip: GH_SKIP }, t => {
