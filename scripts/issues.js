@@ -11,7 +11,7 @@ const { ignoreChecker } = require('./lib/git-ignore');
 const { verify } = require('./lib/verify');
 const { recordVerification, lazyHost } = require('./lib/evidence');
 const { doneCheck } = require('./lib/done-gate');
-const { startWorker, removeWorker, listWorkers } = require('./lib/worker');
+const { startWorker, removeWorker, listWorkers, waivePostMergeVerification, waiverComment } = require('./lib/worker');
 const { prState } = require('./lib/pr-state');
 const { slugify, stripPrefix, SUMMARY_MARKER, baseLabelDefinitions, issueType } = require('./lib/model');
 const { planLabelChange, ensureBaseLabels } = require('./lib/labels');
@@ -49,7 +49,7 @@ Usage:
   issues.js worker-mode --issue <N> [--cwd <dir>] [--repo <owner/repo>]
   issues.js worker-list [--cwd <dir>]
   issues.js config [--cwd <dir>]
-  issues.js worker-rm --issue <N> [--cwd <dir>] [--abandon] [--discard]
+  issues.js worker-rm --issue <N> [--cwd <dir>] [--abandon] [--discard] [--verification-waived --reason <text> --user-approved]
   issues.js pr-state --issue <N> [--branch <name>] [--cwd <dir>]
   issues.js status [--json] [--repo <owner/repo>]
   issues.js triage [--json] [--repo <owner/repo>]
@@ -132,6 +132,7 @@ function parse(argv) {
     else if (arg === '--skip') opts.skip = true;
     else if (arg === '--reviewed') opts.reviewed = true;
     else if (arg === '--user-approved') opts.userApproved = true;
+    else if (arg === '--verification-waived') opts.verificationWaived = true;
     else if (arg === '--help' || arg === '-h') opts.help = true;
     else if (VALUE.has(arg)) {
       const value = argv[i + 1];
@@ -349,6 +350,25 @@ function main(argv) {
       const cwd = opts.cwd || process.cwd();
       if (opts.abandon) {
         out(removeWorker({ cwd, issue: opts.issue, gate: null, abandon: true, discard: Boolean(opts.discard), sessions: SESSIONS }));
+        return 0;
+      }
+      if (opts.verificationWaived) {
+        // checked before the host is made, so a bad call never reaches GitHub
+        if (!opts.userApproved) throw new Error('--user-approved is required with --verification-waived: waive the post-merge verification only after the user chose it');
+        if (!opts.reason || !opts.reason.trim()) throw new Error('--reason <text> is required with --verification-waived: say why the verification could not be recorded');
+        const h = host();
+        const result = removeWorker({ cwd, issue: opts.issue, gate: waivePostMergeVerification(doneCheck(h, opts.issue)), discard: Boolean(opts.discard), deleteRemote: true, sessions: SESSIONS });
+        try {
+          h.commentIssue(opts.issue, waiverComment(opts.reason));
+          result.verificationWaived = true;
+        } catch (err) {
+          result.verificationWaived = false;
+          result.waiverCommentError = String((err && err.message) || err).split(/[\r\n]/)[0];
+          out(result);
+          console.error(`#${opts.issue}: the worker is removed, but the waiver marker comment could not be posted; post it by hand`);
+          return 1;
+        }
+        out(result);
         return 0;
       }
       out(removeWorker({ cwd, issue: opts.issue, gate: doneCheck(host(), opts.issue), discard: Boolean(opts.discard), deleteRemote: true, sessions: SESSIONS }));

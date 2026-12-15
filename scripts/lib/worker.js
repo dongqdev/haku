@@ -427,4 +427,17 @@ function removeWorker({ cwd, issue, gate, abandon = false, discard = false, dele
   return { ...record, remoteBranchDeleted, remoteBranchKept, discarded, ignoredFilesDeleted: ignored.slice(0, 20), session };
 }
 
-module.exports = { assertTaskIssue, startWorker, removeWorker, listWorkers, updateRecord, recordDir, workerRoot, deleteRemoteBranch, remoteBranchTip, DEFAULT_MAX_WORKERS };
+// Written on the task issue when the user chose to clean a worker although no post-merge verification could be recorded.
+const VERIFICATION_WAIVED_MARKER = '<!-- haku:verification-waived -->';
+
+// The gate result without its post-merge-verification item; every other item (merged PR, closed issue, summary) still counts.
+function waivePostMergeVerification(gate) {
+  const missing = ((gate && gate.missing) || []).filter(m => !String(m).startsWith('post-merge-verification'));
+  return { ...gate, missing, ok: missing.length === 0 };
+}
+
+function waiverComment(reason) {
+  return `${VERIFICATION_WAIVED_MARKER}\nThe post-merge verification was waived by the user's choice when the worker was removed: ${String(reason).trim()}`;
+}
+
+module.exports = { VERIFICATION_WAIVED_MARKER, waivePostMergeVerification, waiverComment, assertTaskIssue, startWorker, removeWorker, listWorkers, updateRecord, recordDir, workerRoot, deleteRemoteBranch, remoteBranchTip, DEFAULT_MAX_WORKERS };
