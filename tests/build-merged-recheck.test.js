@@ -11,7 +11,7 @@ const read = () => fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8').rep
 const RULES = [
   ['after merging a pull request that changes check rules, tests or format checks', 'after-merge trigger'],
   ['recheck each other open task pull request in a temporary detached worktree in your scratchpad', 'after-merge: temporary detached worktree'],
-  ['merge the default branch there, run `issues.js verify --profile <Verify-Profile> --base <default branch> --cwd <dir>`', 'after-merge: merge and verify args'],
+  ['run `issues.js verify --profile <Verify-Profile> --base <default branch> --cwd <dir>`', 'after-merge: merge and verify args'],
   ['Nothing is committed or pushed on the task branch', 'after-merge: no commit on task branch'],
   ["send the result back to that pull request's worker, who merges the default branch as in step 10", 'after-merge: conflict goes back to worker'],
   ['check out its head (`origin/<task branch>`)', 'after-merge: ref to check out'],
