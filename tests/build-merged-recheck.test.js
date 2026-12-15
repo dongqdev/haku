@@ -10,10 +10,12 @@ const read = () => fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8').rep
 
 const RULES = [
   ['after merging a pull request that changes check rules, tests or format checks', 'after-merge trigger'],
-  ['merge the default branch into each other open task pull request (in its worktree)', 'after-merge: merge into other open PRs'],
-  ['run `issues.js verify` again there and read the result', 'after-merge: verify again'],
-  ["send it back to that pull request's worker", 'after-merge: send failure back'],
+  ['recheck each other open task pull request in a temporary detached worktree in your scratchpad', 'after-merge: temporary detached worktree'],
+  ['merge the default branch there, run `issues.js verify --profile <Verify-Profile> --base <default branch> --cwd <dir>`', 'after-merge: merge and verify args'],
+  ['Nothing is committed or pushed on the task branch', 'after-merge: no commit on task branch'],
+  ["send the result back to that pull request's worker, who merges the default branch as in step 10", 'after-merge: conflict goes back to worker'],
   ['When another pull request was merged since this one was last verified', 'step 5 trigger'],
+  ['(temporary detached worktree, no commit on the task branch)', 'step 5: same method'],
   ['put that result in the question as one line', 'step 5: one line in the question'],
 ];
 
