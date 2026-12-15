@@ -35,7 +35,7 @@ const HELP = `haku issues
 Usage:
   issues.js publish <draft.json> [--apply] [--orchestrator <id>] [--repo <owner/repo>]
   issues.js reconcile [--apply] [--only N,M | --except N,M] [--json] [--repo <owner/repo>]
-  issues.js verify --profile <name> --base <ref> [--cwd <dir>] [--json]
+  issues.js verify --profile <name> --base <ref> [--cwd <dir>] [--timeout-ms <N>] [--json]
   issues.js verify-record --issue <N> --kind <T1|T2|T3> --status <pass|fail> [--sha <sha>] [--reviewed] [--cwd <dir>]
   issues.js summary --issue <N> --file <summary.md>
   issues.js done-check --issue <N> [--json]
@@ -81,6 +81,7 @@ accept-close  Records that the user closed a task on purpose without a merged PR
 verify        Exit 0 = pass, 1 = fail, 2 = review needed (see reasons). The JSON exitCode is the test command's own exit code;
               outputTail shows the end of its output (secrets masked) when it failed. The result is kept per commit in the
               git common directory; a run on a tree with uncommitted or untracked files does not count (evidence: false).
+              The command is stopped (with its child processes) after 600000 ms; --timeout-ms or a profile's timeoutMs sets 1..21600000.
 verify-record A T1 pass needs --sha (7 characters or more) of a commit on origin's default branch whose latest stored
               verification passed, or asked for review (then add --reviewed after reading the diff), with the task's
               Verify-Profile and the default branch (or a commit on it) as base. On a story or milestone the commit must also
@@ -117,7 +118,7 @@ project-new   Dry-run by default; --apply creates the folder, the first commit a
 `;
 
 const VALUE = new Set(['--add', '--remove', '--repo', '--issue', '--title', '--profile', '--base', '--cwd', '--kind',
-  '--status', '--sha', '--file', '--orchestrator', '--reason', '--branch', '--names', '--name', '--dir', '--owner', '--visibility', '--pr', '--mode', '--story', '--text', '--only', '--except', '--files']);
+  '--status', '--sha', '--file', '--orchestrator', '--reason', '--branch', '--names', '--name', '--dir', '--owner', '--visibility', '--pr', '--mode', '--story', '--text', '--only', '--except', '--files', '--timeout-ms']);
 
 function parse(argv) {
   const opts = { _: [] };
@@ -229,7 +230,8 @@ function main(argv) {
         profile: opts.profile,
         base: opts.base,
         cwd: opts.cwd || process.cwd(),
-        trustWorkingCopy: Boolean(opts.trust)
+        trustWorkingCopy: Boolean(opts.trust),
+        timeoutMs: opts['timeout-ms'] === undefined ? undefined : Number(opts['timeout-ms'])
       });
       out(result);
       return result.status === 'pass' ? 0 : result.status === 'review' ? 2 : 1;
