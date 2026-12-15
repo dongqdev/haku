@@ -231,7 +231,7 @@ function main(argv) {
         base: opts.base,
         cwd: opts.cwd || process.cwd(),
         trustWorkingCopy: Boolean(opts.trust),
-        timeoutMs: opts['timeout-ms'] === undefined ? undefined : Number(opts['timeout-ms'])
+        timeoutMs: opts['timeout-ms']
       });
       out(result);
       return result.status === 'pass' ? 0 : result.status === 'review' ? 2 : 1;

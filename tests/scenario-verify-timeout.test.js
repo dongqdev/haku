@@ -30,7 +30,9 @@ function repoWith(profile) {
 const verifyCli = (repo, ...extra) => spawnSync(process.execPath, [CLI, 'verify', '--profile', 'slow', '--base', 'main', '--cwd', repo, ...extra], { encoding: 'utf8' });
 
 function alive(marker) {
-  return spawnSync('pgrep', ['-f', marker], { encoding: 'utf8' }).stdout.trim() !== '';
+  const r = spawnSync('ps', ['-eo', 'args='], { encoding: 'utf8' });
+  if (r.error || r.status !== 0) return null; // ps unavailable: the leftover check is skipped, with a message
+  return r.stdout.split('\n').some(l => l.includes(marker) && !l.includes('ps -eo'));
 }
 
 test('a timed out command fails fast with the cause, and no child process is left', { skip: !POSIX }, t => {
@@ -45,7 +47,9 @@ test('a timed out command fails fast with the cause, and no child process is lef
   assert.strictEqual(result.status, 'fail');
   assert.match(result.reasons.join(' '), /timed out after 1s/);
   assert.doesNotMatch(result.reasons.join(' '), /command exited/);
-  assert.strictEqual(alive(marker), false, 'the sleep processes were killed');
+  const left = alive(marker);
+  if (left === null) t.diagnostic('ps is not available: leftover-process check skipped');
+  else assert.strictEqual(left, false, 'the sleep processes were killed');
 });
 
 test('a profile timeoutMs applies, and --timeout-ms overrides it', { skip: !POSIX }, t => {
@@ -59,10 +63,10 @@ test('out-of-range limits are rejected with a clear error', t => {
   const repo = repoWith({ cmd: ['node', '-e', '0'], timeoutMs: 0 });
   t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
   assert.match(verifyCli(repo).stderr, /timeoutMs must be an integer from 1 to 21600000/);
-  for (const bad of ['0', '-5', '1.5', 'abc', '21600001']) {
+  for (const bad of ['0', '-5', '1.5', 'abc', '1e3', '0x10', '21600001']) {
     const r = verifyCli(repo, '--timeout-ms', bad);
     assert.notStrictEqual(r.status, 0, bad);
-    assert.match(r.stderr, /--timeout-ms must be an integer from 1 to 21600000/, bad);
+    assert.match(r.stderr, /--timeout-ms must be an integer from 1 to 21600000.*got "/, bad);
   }
 });
 
@@ -78,4 +82,38 @@ test('a raised limit still lets a fast command pass and keeps shrink detection',
   const r = spawnSync(process.execPath, [CLI, 'verify', '--profile', 'slow', '--base', 'base', '--cwd', repo, '--timeout-ms', '3600000'], { encoding: 'utf8' });
   assert.strictEqual(r.status, 2, r.stdout + r.stderr);
   assert.strictEqual(JSON.parse(r.stdout).status, 'review');
+});
+
+test('a large output is not cut off', t => {
+  const repo = repoWith({ cmd: ['node', '-e', "process.stdout.write('x'.repeat(400000))"] });
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const r = verifyCli(repo);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.strictEqual(JSON.parse(r.stdout).status, 'pass');
+});
+
+test('a runner that cannot work is reported as a verify failure, not an exception', t => {
+  const repo = repoWith({ cmd: ['node', '--version'] });
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const boom = path.join(repo, 'boom.js');
+  fs.writeFileSync(boom, 'if (process.execArgv.includes("-e")) throw new Error("boom")');
+  const r = spawnSync(process.execPath, [CLI, 'verify', '--profile', 'slow', '--base', 'main', '--cwd', repo], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: `--require ${boom}` } });
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+  const result = JSON.parse(r.stdout);
+  assert.strictEqual(result.status, 'fail');
+  assert.match(result.reasons.join(' '), /verify runner failed/);
+});
+
+test('killing the verify CLI also kills the command it started', { skip: !POSIX }, async t => {
+  const marker = `sleep ${40 + (process.pid % 1000) / 1000}`;
+  const repo = repoWith({ cmd: ['sh', '-c', `${marker} & ${marker}`] });
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const { spawn } = require('child_process');
+  const cli = spawn(process.execPath, [CLI, 'verify', '--profile', 'slow', '--base', 'main', '--cwd', repo], { stdio: 'ignore' });
+  await new Promise(r => setTimeout(r, 1500));
+  if (alive(marker) === null) return t.skip('ps is not available');
+  assert.strictEqual(alive(marker), true, 'the command is running');
+  cli.kill('SIGKILL');
+  await new Promise(r => setTimeout(r, 2500));
+  assert.strictEqual(alive(marker), false, 'the command died with the CLI');
 });

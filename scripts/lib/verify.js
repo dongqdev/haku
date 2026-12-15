@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { startEvidence } = require('./evidence');
@@ -55,30 +56,37 @@ const DEFAULT_TIMEOUT_MS = 600000;
 const MAX_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 
 function checkTimeout(value, what) {
-  if (!Number.isInteger(value) || value < 1 || value > MAX_TIMEOUT_MS) {
-    throw new Error(`${what} must be an integer from 1 to ${MAX_TIMEOUT_MS} (milliseconds), got ${JSON.stringify(value)}`);
+  let n = value;
+  if (typeof value === 'string') n = /^\d+$/.test(value) ? Number(value) : NaN; // digits only: no 1e3, 0x10, 1.5
+  if (!Number.isInteger(n) || n < 1 || n > MAX_TIMEOUT_MS) {
+    throw new Error(`${what} must be an integer from 1 to ${MAX_TIMEOUT_MS} (milliseconds), got ${typeof value === 'string' ? JSON.stringify(value) : String(value)}`);
   }
-  return value;
+  return n;
 }
 
 // Runs in its own node process so the command gets its own process group and the whole group can be killed on
-// timeout (spawnSync only kills the direct child, which left test-runner children behind). On Windows the tree is
-// stopped with taskkill /T /F; that path is not exercised by the tests.
+// timeout, on a signal, or when this runner loses its parent (spawnSync alone kills only the direct child). The
+// result goes through a file, not stdout, so nothing can be cut off by exiting early. Output is capped to its tail.
+// On Windows the tree is stopped with taskkill /T /F; that path is not exercised by the tests.
 const RUNNER = `
 const o = JSON.parse(process.argv[1]);
+const fs = require('fs');
 const { spawn, spawnSync } = require('child_process');
 const win = process.platform === 'win32';
+const CAP = 32 * 1024 * 1024;
 let out = '', err = '', done = false;
-const finish = r => { if (done) return; done = true; process.stdout.write(JSON.stringify({ stdout: out, stderr: err, ...r })); process.exit(0); };
+const kill = () => { try { if (win) spawnSync('taskkill', ['/pid', String(c.pid), '/T', '/F']); else process.kill(-c.pid, 'SIGKILL'); } catch (e) { try { c.kill('SIGKILL'); } catch (e2) {} } };
+const finish = r => { if (done) return; done = true; fs.writeFileSync(o.resultFile, JSON.stringify({ stdout: out, stderr: err, ...r })); process.exit(0); };
 const c = spawn(o.bin, o.args, { cwd: o.cwd, shell: o.shell, detached: !win, stdio: ['ignore', 'pipe', 'pipe'] });
 c.stdout.setEncoding('utf8'); c.stderr.setEncoding('utf8');
-c.stdout.on('data', d => { out += d; }); c.stderr.on('data', d => { err += d; });
+c.stdout.on('data', d => { out += d; if (out.length > CAP) out = out.slice(-CAP); });
+c.stderr.on('data', d => { err += d; if (err.length > CAP) err = err.slice(-CAP); });
 c.on('error', e => finish({ status: null, error: e.message }));
 c.on('close', (status, signal) => finish({ status, signal }));
-setTimeout(() => {
-  try { if (win) spawnSync('taskkill', ['/pid', String(c.pid), '/T', '/F']); else process.kill(-c.pid, 'SIGKILL'); } catch (e) { try { c.kill('SIGKILL'); } catch (e2) {} }
-  finish({ status: null, timedOut: true });
-}, o.timeoutMs);
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { kill(); process.exit(1); });
+const parent = process.ppid;
+setInterval(() => { if (process.ppid !== parent) { kill(); process.exit(1); } }, 500).unref();
+setTimeout(() => { kill(); finish({ status: null, timedOut: true }); }, o.timeoutMs);
 `;
 
 function spawnProfile(cmd, cwd, timeoutMs) {
@@ -86,16 +94,26 @@ function spawnProfile(cmd, cwd, timeoutMs) {
   // Windows ships npm/npx/pnpm/yarn as .cmd shims that cannot be spawned without a shell.
   // Commands come from the base-branch config (reviewed), not from issue text.
   const shim = process.platform === 'win32' && /^(npm|npx|pnpm|yarn)$/i.test(bin);
-  const r = spawnSync(process.execPath, ['-e', RUNNER, JSON.stringify({ bin, args, cwd, shell: shim, timeoutMs })], {
-    encoding: 'utf8',
-    timeout: timeoutMs + 15000,
-    maxBuffer: 256 * 1024 * 1024
-  });
-  if (r.error || r.status !== 0) {
-    return { status: null, stdout: r.stdout || '', stderr: r.stderr || '', error: r.error || new Error(`verify runner exited ${r.status}`), timedOut: Boolean(r.error && r.error.code === 'ETIMEDOUT') };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haku-verify-'));
+  const resultFile = path.join(dir, 'result.json');
+  try {
+    const r = spawnSync(process.execPath, ['-e', RUNNER, JSON.stringify({ bin, args, cwd, shell: shim, timeoutMs, resultFile })], {
+      encoding: 'utf8',
+      timeout: timeoutMs + 15000,
+      maxBuffer: 1024 * 1024
+    });
+    try {
+      const res = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
+      return { ...res, error: res.error ? new Error(res.error) : undefined };
+    } catch (e) {
+      const why = r.error && r.error.code === 'ETIMEDOUT' ? `the runner did not finish within ${(timeoutMs + 15000) / 1000}s and was stopped`
+        : r.error ? r.error.message
+        : `the runner exited ${r.status === null ? `by signal ${r.signal}` : r.status} without a result${r.stderr ? `: ${r.stderr.trim().slice(-300)}` : ''}`;
+      return { status: null, stdout: '', stderr: '', runnerFailure: why };
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-  const res = JSON.parse(r.stdout);
-  return { ...res, error: res.error ? new Error(res.error) : undefined };
 }
 
 function countTests(output, pattern) {
@@ -159,7 +177,8 @@ function verify({ profile, cwd, base, trustWorkingCopy = false, timeoutMs }) {
   const tamper = checkTamper({ cwd, base, testFile: p.testFilePattern ? new RegExp(p.testFilePattern, 'i') : DEFAULT_TEST_FILE });
 
   const reasons = [];
-  if (run.timedOut) reasons.push(`timed out after ${limit / 1000}s (limit ${limit} ms; raise it with --timeout-ms or the profile's timeoutMs)`);
+  if (run.runnerFailure) reasons.push(`verify runner failed (not a test result): ${run.runnerFailure}`);
+  else if (run.timedOut) reasons.push(`timed out after ${limit / 1000}s (limit ${limit} ms; raise it with --timeout-ms or the profile's timeoutMs)`);
   else if (exitCode !== 0) reasons.push(`command exited ${exitCode}`);
   // Said next to the failure, never instead of it: the status stays fail.
   const missing = exitCode !== 0 ? notInstalled(runDir, missingPackages(output)) : [];
