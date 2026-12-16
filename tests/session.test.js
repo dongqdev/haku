@@ -151,15 +151,59 @@ Verify-Kind: T1`;
   assert.match(prompt, /Scope: src\/\*\*\n/);
 });
 
-test('the prompt stays small whatever the issue holds; the full text still reaches the worker in the file', () => {
+// Prompt length is measured with the plugin path and the worktree path replaced by placeholders of a fixed length:
+// the issues.js path appears several times in the prompt, so a long checkout path (CI) must not change the result.
+const PLUGIN_PLACEHOLDER = 'P'.repeat(40);
+const WORKTREE_PLACEHOLDER = 'W'.repeat(20);
+const normalizePrompt = (prompt, root, worktree) => prompt
+  .split(path.join(root, 'scripts', 'issues.js')).join(`${PLUGIN_PLACEHOLDER}/scripts/issues.js`)
+  .split(root).join(PLUGIN_PLACEHOLDER)
+  .split(worktree).join(WORKTREE_PLACEHOLDER);
+const hugeIssue = () => {
   const huge = `## Acceptance\n${Array.from({ length: 500 }, (_, i) => `- [ ] ${'c'.repeat(2000)} ${i}`).join('\n')}\n\n## Harness\nScope: ${'s'.repeat(5000)}\nVerify-Kind: T1\n${'x'.repeat(200000)}`;
-  const { prompt, issueText } = brief(issue({ title: `[Task] ${'t'.repeat(1000)}`, body: huge }));
-  assert.ok(prompt.length < 20000, `prompt is ${prompt.length} characters`);
+  return issue({ title: `[Task] ${'t'.repeat(1000)}`, body: huge });
+};
+// A plugin root of another length: a copy of worker.md under a deeper directory.
+function deeperPluginRoot(extra) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haku-sess-plugin-'));
+  const root = path.join(dir, 'p'.repeat(extra));
+  fs.mkdirSync(path.join(root, 'agents'), { recursive: true });
+  fs.copyFileSync(path.join(pluginRoot, 'agents', 'worker.md'), path.join(root, 'agents', 'worker.md'));
+  return root;
+}
+
+// Budgets (characters), measured with the largest issue, placeholders in place of the paths.
+//  - rules part (agents/worker.md): 8120 now; budget 10700 leaves 2580 of margin for new rules.
+//  - task part (everything else: task facts, the bounded issue excerpt of at most 30 lines of 600+ characters):
+//    11132 now with the largest issue; budget 12000 leaves 868 of margin.
+//  - total limit: the sum, 22700 (19252 now; the old fixed limit was 20000, which a long checkout path could exceed).
+const RULES_BUDGET = 10700;
+const TASK_BUDGET = 12000;
+
+test('the prompt stays small whatever the issue holds; the full text still reaches the worker in the file', () => {
+  const { prompt: raw, issueText } = brief(hugeIssue());
+  const prompt = normalizePrompt(raw, pluginRoot, record.path);
+  const rules = workerRules(pluginRoot);
+  const taskPart = prompt.replace(rules, '');
+  assert.strictEqual(taskPart.length, prompt.length - rules.length, 'the rules appear once, whole');
+  assert.ok(rules.length < RULES_BUDGET, `rules are ${rules.length} characters`);
+  assert.ok(RULES_BUDGET - rules.length >= 2500, 'the rules budget keeps at least 2500 characters of margin');
+  assert.ok(taskPart.length < TASK_BUDGET, `task part is ${taskPart.length} characters`);
+  assert.ok(prompt.length < RULES_BUDGET + TASK_BUDGET, `prompt is ${prompt.length} characters`);
   assert.ok(issueText.length > 200000, 'nothing is lost from the data file');
-  const lines = prompt.split('\n');
+  const lines = raw.split('\n');
   assert.ok(lines.every(l => l.length < 700), 'no single line is unbounded');
   assert.ok(lines.filter(l => l.startsWith('- [ ] ')).length <= 30);
   assert.ok(lines.filter(l => l.startsWith('- [ ] ')).every(l => l.length <= MAX_LINE + 6));
+});
+
+test('the measured prompt length does not depend on the length of the plugin path', () => {
+  const longRoot = deeperPluginRoot(200);
+  const measure = root => normalizePrompt(brief(hugeIssue(), { pluginRoot: root }).prompt, root, record.path).length;
+  const rawLong = brief(hugeIssue(), { pluginRoot: longRoot }).prompt.length;
+  const rawShort = brief(hugeIssue()).prompt.length;
+  assert.ok(rawLong > rawShort + 200, 'the raw prompt does grow with the path');
+  assert.strictEqual(measure(longRoot), measure(pluginRoot));
 });
 
 test('the prompt acts on the claims of the issue text only within the worktree', () => {
