@@ -47,6 +47,16 @@ test('a folder entry overlaps a glob with a shorter literal prefix; backslash pa
   assert.strictEqual(count([[['.\\src\\a.js']], [['src/a.js']]]), 1);
 });
 
+test('folder vs glob with a wildcard before the last segment; a file is not a folder', () => {
+  assert.strictEqual(count([[['src/lib']], [['src/*/index.js']]]), 1);
+  assert.strictEqual(count([[['src/lib']], [['src/{lib,util}/a.js']]]), 1);
+  assert.strictEqual(count([[['src/lib']], [['src/?ib/a.js']]]), 1);
+  assert.strictEqual(count([[['src/lib']], [['src/*.js']]]), 0);
+  assert.strictEqual(count([[['README.md']], [['**/*.test.js']]]), 0);
+  assert.strictEqual(count([[['src/a.css']], [['src/**/*.js']]]), 0);
+  assert.strictEqual(count([[['src/a.js']], [['src/**/*.js']]]), 1);
+});
+
 test('dependsOn orders a pair, directly or transitively, in either direction', () => {
   assert.strictEqual(count([[['a.js']], [['a.js'], ['t0']]]), 0);
   assert.strictEqual(count([[['a.js'], ['t1']], [['b.js']]]), 0);

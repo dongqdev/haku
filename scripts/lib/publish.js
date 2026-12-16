@@ -288,11 +288,18 @@ function entriesOverlap(a, b) {
     const y = globPrefix(b);
     return x.startsWith(y) || y.startsWith(x);
   }
-  const [g, c] = wa ? [a, folderOf(b)] : [b, folderOf(a)];
-  // A wildcard-free name is a folder too (as in the scope matcher), so lean toward warning when the folder and
-  // the glob's literal prefix lie on one path, only a "**" glob reaches below its prefix; e.g. "src/lib" against "src/**/*.test.js" or "**/*.js".
+  const [g, raw] = wa ? [a, b] : [b, a];
+  const c = folderOf(raw);
+  const match = matcher(g, { anywhere: false })(c);
+  // A concrete entry is a folder only when it ends with "/" or its last segment has no "." (a file such as
+  // README.md or src/a.css overlaps a glob only when the glob matches it). A glob reaches below its literal prefix
+  // only when a "/" follows its first wildcard ("src/**", "src/*/index.js", "src/{lib,util}/a.js"; not "src/*.js"),
+  // so lean toward warning when the folder and that prefix lie on one path.
+  const folder = /\/$/.test(raw) || !c.split('/').pop().includes('.');
+  if (!folder) return match;
   const gp = globPrefix(g);
-  return matcher(g, { anywhere: false })(c) || gp.startsWith(`${c}/`) || (g.includes('**') && `${c}/`.startsWith(gp));
+  const deep = g.slice(g.search(/[*?{]/)).includes('/');
+  return match || gp.startsWith(`${c}/`) || (deep && `${c}/`.startsWith(gp));
 }
 
 function overlapWarnings(draft, files = null) {
