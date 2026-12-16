@@ -11,9 +11,12 @@ const read = () => fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8').rep
 const RULES = [
   ['**Existing commands behind acceptance:**', 'existing-command bullet heading'],
   ['states the exit code, output or behaviour of an existing command in the repository', 'trigger: criterion states command behaviour'],
-  ['run that command once for real (or read its code) before drafting', 'run or read the command first'],
+  ['read the command and its code first', 'read the command and code first'],
   ['write what was confirmed into the task body in one line', 'record one line in the task body'],
-  ['If it cannot be confirmed, keep the unresolved-question marker', 'keep the marker when unconfirmed'],
+  ['only inside a temporary scratch folder or worktree, never in the user\'s main checkout', 'run only in scratch or worktree'],
+  ['never when it is destructive, a remote write, a push or a delete (confirm those by reading the code)', 'no run when destructive, remote write, push or delete'],
+  ['when in doubt, read the code instead of running', 'doubt means read'],
+  ['If it cannot be confirmed, keep the `[확인 필요]` marker on that criterion', 'keep the marker when unconfirmed'],
 ];
 
 const missing = text => RULES.filter(([p]) => !text.includes(p)).map(r => r[1]);
