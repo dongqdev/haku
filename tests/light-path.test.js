@@ -17,7 +17,7 @@ const RULES = [
   ['skills/build/SKILL.md', 'a behaviour change still needs the reviewer and the run check', 'build: behaviour change keeps reviewer and run check'],
   ['skills/build/SKILL.md', '`pr-check`, `pr-config-changes`, the merge approval, the summary comment, `verify-record` and `worker-rm` apply unchanged', 'build: gates unchanged'],
   ['skills/build/SKILL.md', 'never bypasses the merge gate or the evidence requirement', 'build: safeguards not bypassed'],
-  ['skills/build/SKILL.md', 'The push-blocking hook binds workers only, so you follow the rules of `agents/worker.md` yourself', 'build: orchestrator follows worker rules'],
+  ['skills/build/SKILL.md', 'you follow the rules of `agents/worker.md` yourself', 'build: orchestrator follows worker rules'],
   ['skills/build/SKILL.md', 'push only the work branch `task/N-slug` and only after `issues.js pr-state --issue N` exits 0', 'build: pr-state before push'],
   ['skills/build/SKILL.md', 'a glob such as `docs/**` is not light-path', 'build: glob scope is not light'],
   ['skills/build/SKILL.md', 'go back to the normal path', 'build: falls back when scope or kind changes'],
