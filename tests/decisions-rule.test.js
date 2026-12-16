@@ -54,11 +54,20 @@ test('the full decision rule is in exactly one skill, with every key phrase', ()
   for (const f of OTHERS) assert.ok(!read(f).includes(RULE_PHRASES[0]) && !read(f).includes(RULE_PHRASES[4]), `${f}: carries a second copy of the rule`);
 });
 
-test('mutation: a rule section without any one key phrase is caught', () => {
-  const rule = section(read(HOME), 'Decisions');
-  for (const p of RULE_PHRASES) assert.ok(lacking(rule.split(p).join(''), RULE_PHRASES).includes(p), `not detected: ${p}`);
-  const worker = section(read('agents/worker.md'), 'Talking to the user');
-  for (const p of WORKER_PHRASES) assert.ok(lacking(worker.split(p).join(''), WORKER_PHRASES).includes(p), `not detected: ${p}`);
+test('mutation: the real files without any one key phrase fail the same check', () => {
+  const checks = [
+    ['skills/sniff/SKILL.md', 'Decisions', RULE_PHRASES],
+    ['agents/worker.md', 'Talking to the user', WORKER_PHRASES]
+  ];
+  for (const [file, title, phrases] of checks) {
+    const real = read(file);
+    const missing = text => lacking(section(text, title), phrases);
+    assert.deepStrictEqual(missing(real), [], file);
+    for (const p of phrases) {
+      assert.ok(real.includes(p), `${file}: the phrase is not in the file: ${p}`);
+      assert.ok(missing(real.split(p).join('')).includes(p), `not detected: ${p}`);
+    }
+  }
 });
 
 // Each added sentence on its own, so a test failure names the sentence that was deleted or reversed.

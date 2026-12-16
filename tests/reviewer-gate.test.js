@@ -3,13 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-// Pins one key phrase: it must match exactly once, and a copy of the text without it must no longer match.
-const pin = (text, re) => {
-  assert.match(text, re);
-  const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
-  assert.strictEqual((text.match(g) || []).length, 1, `the phrase must occur once: ${re}`);
-  assert.doesNotMatch(text.replace(g, ''), re);
-};
+// Key phrases of the build skill pinned by this file. pin() checks one phrase on the text a test reads and records it;
+// the last test of the file removes each recorded phrase from the real file and runs the same check again.
+const PINS = [];
+const pin = (text, re) => { assert.match(text, re); PINS.push(re); };
 const fs = require('fs');
 const path = require('path');
 
@@ -162,7 +159,7 @@ test('build step 4: the report is advice and a verified 심각 finding blocks th
   pin(s, /advice, not as truth: check every 심각 finding yourself against the code/);
   pin(s, /A verified 심각 finding blocks the merge-approval question/);
   pin(s, /continue it with the finding and a reproducing input/);
-  pin(s, /`issues\.js pr-state --issue N` exits 0/);
+  pin(s, /the fix is pushed only after `issues\.js pr-state --issue N` exits 0/);
   pin(s, /the reviewer runs again on the new diff/);
 });
 
@@ -209,5 +206,17 @@ test('the new files hold no a backslash followed by u', () => {
   const bad = String.fromCharCode(92) + 'u';
   for (const f of ['agents/reviewer.md', 'tests/reviewer-gate.test.js']) {
     assert.ok(!read(f).includes(bad), f);
+  }
+});
+
+test('mutation: the real build skill without any one pinned phrase fails the same check', () => {
+  const real = require('fs').readFileSync(require('path').join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  const missing = text => PINS.filter(re => !re.test(text));
+  assert.ok(PINS.length > 0);
+  assert.deepStrictEqual(missing(real), []);
+  for (const re of PINS) {
+    const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+    assert.strictEqual((real.match(g) || []).length, 1, `the phrase must occur once in the file: ${re}`);
+    assert.ok(missing(real.replace(g, '')).includes(re), `not detected: ${re}`);
   }
 });
