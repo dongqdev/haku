@@ -11,7 +11,7 @@ const { ignoreChecker } = require('./lib/git-ignore');
 const { verify } = require('./lib/verify');
 const { recordVerification, lazyHost } = require('./lib/evidence');
 const { doneCheck } = require('./lib/done-gate');
-const { startWorker, removeWorker, listWorkers } = require('./lib/worker');
+const { startWorker, removeWorker, listWorkers, waivePostMergeVerification, waiverComment, waiverEvidence, checkWaiverReason } = require('./lib/worker');
 const { prState } = require('./lib/pr-state');
 const { slugify, stripPrefix, SUMMARY_MARKER, baseLabelDefinitions, issueType } = require('./lib/model');
 const { planLabelChange, ensureBaseLabels } = require('./lib/labels');
@@ -49,7 +49,7 @@ Usage:
   issues.js worker-mode --issue <N> [--cwd <dir>] [--repo <owner/repo>]
   issues.js worker-list [--cwd <dir>]
   issues.js config [--cwd <dir>]
-  issues.js worker-rm --issue <N> [--cwd <dir>] [--abandon] [--discard]
+  issues.js worker-rm --issue <N> [--cwd <dir>] [--abandon] [--discard] [--verification-waived --reason <text> --user-approved [--sha <sha>]]
   issues.js pr-state --issue <N> [--branch <name>] [--cwd <dir>]
   issues.js status [--json] [--repo <owner/repo>]
   issues.js triage [--json] [--repo <owner/repo>]
@@ -102,6 +102,10 @@ label         Adds or removes one issue's state labels (deferred, blocked, needs
 research-post Posts a researcher's report on an open task as an untrusted-data comment (marker first). Refuses a report that
               looks like it holds a token, key, password or personal path, and one over 20000 characters.
 research-show Prints the research reports of a task that carry the marker and come from the owner, a member or a collaborator.
+worker-rm     --verification-waived cleans a worker whose post-merge verification could not be recorded (every other refusal stays:
+              PR not merged, summary missing, uncommitted files ...). It needs --reason and --user-approved: only after the user chose
+              it. A marker comment with the reason and "evidence: <sha> pass|none" (the stored T1 pass of the default branch tip, or
+              of --sha) is left on the issue; the evidence is reported, not required. Not combinable with --abandon.
 retro-done    Posts the short summary of a finished retro on a closed story (marker first, same secret and personal-path scan as
               research-post). This is the record that the story's retro ran. --repo names the story's repository. A story
               that already has a marker is refused. --skip dismisses a story that gets no retro (needs --reason and
@@ -132,6 +136,7 @@ function parse(argv) {
     else if (arg === '--skip') opts.skip = true;
     else if (arg === '--reviewed') opts.reviewed = true;
     else if (arg === '--user-approved') opts.userApproved = true;
+    else if (arg === '--verification-waived') opts.verificationWaived = true;
     else if (arg === '--help' || arg === '-h') opts.help = true;
     else if (VALUE.has(arg)) {
       const value = argv[i + 1];
@@ -347,8 +352,30 @@ function main(argv) {
     case 'worker-rm': {
       needIssue(opts);
       const cwd = opts.cwd || process.cwd();
+      if (opts.abandon && opts.verificationWaived) throw new Error('--abandon and --verification-waived cannot be combined: abandon is for cancelled work, the waiver is for merged work');
       if (opts.abandon) {
         out(removeWorker({ cwd, issue: opts.issue, gate: null, abandon: true, discard: Boolean(opts.discard), sessions: SESSIONS }));
+        return 0;
+      }
+      if (opts.verificationWaived) {
+        // checked before the host is made, so a bad call never reaches GitHub
+        if (!opts.userApproved) throw new Error('--user-approved is required with --verification-waived: waive the post-merge verification only after the user chose it');
+        checkWaiverReason(opts.reason);
+        const ev = waiverEvidence(cwd, opts.sha);
+        const h = host();
+        const result = removeWorker({ cwd, issue: opts.issue, gate: waivePostMergeVerification(doneCheck(h, opts.issue)), discard: Boolean(opts.discard), deleteRemote: true, sessions: SESSIONS });
+        result.evidence = ev.evidence;
+        try {
+          h.commentIssue(opts.issue, waiverComment(opts.reason, ev.evidence));
+          result.verificationWaived = true;
+        } catch (err) {
+          result.verificationWaived = false;
+          result.waiverCommentError = String((err && err.message) || err).split(/[\r\n]/)[0];
+          out(result);
+          console.error(`#${opts.issue}: the worker is removed, but the waiver marker comment could not be posted; post it by hand`);
+          return 1;
+        }
+        out(result);
         return 0;
       }
       out(removeWorker({ cwd, issue: opts.issue, gate: doneCheck(host(), opts.issue), discard: Boolean(opts.discard), deleteRemote: true, sessions: SESSIONS }));
