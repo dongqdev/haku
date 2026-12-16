@@ -20,8 +20,11 @@ const { WORKER, BUILD } = S;
 test('worker rule: fail before the fix', () => {
   pin(WORKER, /for a defect fix \(a task of kind bug, or the fix of a review finding\)/);
   pin(WORKER, /temporary worktree where the test files are the new ones but the target source is reverted to the commit before the fix/);
-  pin(WORKER, /`- 고치기 전 실패:` line in the PR body's `## 테스트` with the command and the result \(the names of the failing tests\)/);
+  pin(WORKER, /`- 고치기 전 실패:` line \(a list line or a bare line, in this form\) in the PR body's `## 테스트` with the command and the result \(the names of the failing tests\)/);
   pin(WORKER, /Check the body with `issues.js pr-check --issue N --file <body.md> --kind bug`/);
+  pin(WORKER, /`git worktree add --detach <a new folder in your scratchpad> <commit before the fix>`: never revert source in the task worktree, no stash or checkout there, and never commit from the temporary one/);
+  pin(WORKER, /Copy only the new test files in, run nothing destructive, push nothing/);
+  pin(WORKER, /remove only that worktree with `git worktree remove <dir>` without `--force`/);
   pin(WORKER, /the test does not catch the defect: fix the test/);
   pin(WORKER, /Never delete the reproduction test as a temporary artifact/);
 });
@@ -29,13 +32,15 @@ test('worker rule: fail before the fix', () => {
 test('build rule: the orchestrator checks the line', () => {
   pin(BUILD, /look for the `고치기 전 실패:` line in the `## 테스트` of the body/);
   pin(BUILD, /send it back to the worker or check it the same way yourself/);
-  pin(BUILD, /`pr-check` only warns when the PR body of a kind bug task lacks the line, never blocks/);
+  pin(BUILD, /it only warns when the PR body of a kind bug task lacks the line, never blocks/);
+  pin(BUILD, /run in a clean temporary worktree as in step 6 \(`git worktree add --detach <dir in your scratchpad> <commit before the fix>`, copy only the new test files in, nothing destructive, no push, no commit, remove it with `git worktree remove <dir>` without `--force`\)/);
+  pin(BUILD, /runs with `--file` \(plus `--pr` for the label\)/);
   pin(BUILD, /`--kind bug` states the kind offline, and with `--pr` and no `--kind` it reads the issue's `kind:` label through gh/);
 });
 
 test('every pin is exactly once in its section and fails without the phrase', () => {
   const n = checkPinMutations(fs.readFileSync(__filename, 'utf8'), S);
-  assert.ok(n >= 8);
+  assert.ok(n >= 13);
 });
 
 const bodyWith = extra => {
@@ -85,10 +90,15 @@ test('real CLI: --kind bug warns offline (no gh call); no flag means no gh call 
     // with --pr and no --kind the label is read through gh (the fake gh has no PR 5, so the link check fails, the warning still shows)
     sb.setGh({ prs: [{ number: 5, state: 'OPEN', closingIssuesReferences: [{ number: 7, repository: { nameWithOwner: 'octo/demo' } }] }] });
     const viaPr = check(7, bodyWith(''), '--pr', '5');
-    assert.match(viaPr.stdout, /경고: .*고치기 전 실패:/);
+    assert.match(viaPr.stdout, /경고: kind:bug 작업인데 .*고치기 전 실패:/);
     assert.ok(sb.ghCalls().length > before);
     const viaPrDev = check(8, bodyWith(''), '--pr', '5');
     assert.doesNotMatch(viaPrDev.stdout, /경고: .*고치기 전/);
+
+    // a failed lookup (no such issue) is a skip warning, not a failure and not the missing-line warning
+    const lost = check(99, bodyWith(''), '--pr', '5');
+    assert.match(lost.stdout, /경고: 이슈 #99의 kind를 읽지 못해 "고치기 전 실패:" 점검을 건너뜁니다/);
+    assert.doesNotMatch(lost.stdout, /kind:bug 작업인데/);
   } finally {
     sb.cleanup();
   }

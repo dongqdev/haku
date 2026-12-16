@@ -13,7 +13,7 @@ const { recordVerification, lazyHost } = require('./lib/evidence');
 const { doneCheck } = require('./lib/done-gate');
 const { startWorker, removeWorker, listWorkers, waivePostMergeVerification, waiverComment, waiverEvidence, checkWaiverReason } = require('./lib/worker');
 const { prState } = require('./lib/pr-state');
-const { branchName, SUMMARY_MARKER, baseLabelDefinitions, issueType, labelNames } = require('./lib/model');
+const { branchName, SUMMARY_MARKER, baseLabelDefinitions, issueType, labelNames, WORK_KINDS } = require('./lib/model');
 const { planLabelChange, ensureBaseLabels } = require('./lib/labels');
 const { effectiveWorkerMode, launchGate } = require('./lib/worker-mode');
 const { postResearch, trustedResearch } = require('./lib/research');
@@ -462,7 +462,7 @@ function main(argv) {
       if (!opts.file && opts.pr === undefined) throw new Error('--file <body.md> or --pr <number> is required');
       if (opts.pr !== undefined && !(Number.isInteger(opts.pr) && opts.pr > 0)) throw new Error('--pr needs a pull request number');
       const problems = [];
-      if (opts.kind !== undefined && !['design', 'dev', 'bug', 'docs', 'research', 'chore'].includes(opts.kind)) throw new Error(`--kind must be one of design, dev, bug, docs, research, chore (got "${opts.kind}")`);
+      if (opts.kind !== undefined && !WORK_KINDS.includes(opts.kind)) throw new Error(`--kind must be one of ${WORK_KINDS.join(', ')} (got "${opts.kind}")`);
       const warnings = [];
       if (opts.file) {
         const text = fs.readFileSync(opts.file, 'utf8');
@@ -472,7 +472,7 @@ function main(argv) {
         let kind = opts.kind;
         if (kind === undefined && opts.pr !== undefined) {
           try {
-            kind = ['design', 'dev', 'bug', 'docs', 'research', 'chore'].find(k => labelNames(host().getIssue(opts.issue)).includes(`kind:${k}`));
+            kind = WORK_KINDS.find(k => labelNames(host().getIssue(opts.issue)).includes(`kind:${k}`));
           } catch (e) {
             warnings.push(`이슈 #${opts.issue}의 kind를 읽지 못해 "고치기 전 실패:" 점검을 건너뜁니다: ${String(e.message).split('\n')[0]}`);
           }
