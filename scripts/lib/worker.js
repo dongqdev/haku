@@ -427,4 +427,42 @@ function removeWorker({ cwd, issue, gate, abandon = false, discard = false, dele
   return { ...record, remoteBranchDeleted, remoteBranchKept, discarded, ignoredFilesDeleted: ignored.slice(0, 20), session };
 }
 
-module.exports = { assertTaskIssue, startWorker, removeWorker, listWorkers, updateRecord, recordDir, workerRoot, deleteRemoteBranch, remoteBranchTip, DEFAULT_MAX_WORKERS };
+// Written on the task issue when the user chose to clean a worker although no post-merge verification could be recorded.
+const VERIFICATION_WAIVED_MARKER = '<!-- haku:verification-waived -->';
+
+// The gate result without its post-merge-verification item; every other item (merged PR, closed issue, summary) still counts.
+function waivePostMergeVerification(gate) {
+  const missing = ((gate && gate.missing) || []).filter(m => !String(m).startsWith('post-merge-verification'));
+  return { ...gate, missing, ok: missing.length === 0 };
+}
+
+// What stored evidence exists for the default branch tip (or the sha the caller names): reported, never required.
+// Returns { evidence: '<sha> pass' | 'none', sha }.
+function waiverEvidence(cwd, sha) {
+  let target = sha || null;
+  if (!target) {
+    for (const ref of ['refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master']) {
+      const r = gitTry(cwd, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
+      if (r.ok && r.out) { target = r.out; break; }
+    }
+  }
+  if (!target) return { evidence: 'none', sha: null };
+  try {
+    const found = require('./evidence').requireEvidence({ cwd, sha: target });
+    return { evidence: `${found.sha} pass`, sha: found.sha };
+  } catch (err) {
+    return { evidence: 'none', sha: null };
+  }
+}
+
+// The reason is free text inside a comment that other code scans for haku markers.
+function checkWaiverReason(reason) {
+  if (!reason || !String(reason).trim()) throw new Error('--reason <text> is required with --verification-waived: say why the verification could not be recorded');
+  if (/<!--|-->/.test(String(reason))) throw new Error('--reason must not contain "<!--" or "-->": a comment marker inside the reason could be read as a haku marker');
+}
+
+function waiverComment(reason, evidence = 'none') {
+  return `${VERIFICATION_WAIVED_MARKER}\nThe post-merge verification was waived by the user's choice when the worker was removed: ${String(reason).trim()}\nevidence: ${evidence}`;
+}
+
+module.exports = { waiverEvidence, checkWaiverReason, VERIFICATION_WAIVED_MARKER, waivePostMergeVerification, waiverComment, assertTaskIssue, startWorker, removeWorker, listWorkers, updateRecord, recordDir, workerRoot, deleteRemoteBranch, remoteBranchTip, DEFAULT_MAX_WORKERS };
