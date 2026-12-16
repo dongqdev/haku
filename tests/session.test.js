@@ -173,11 +173,11 @@ function deeperPluginRoot(extra) {
 }
 
 // Budgets (characters), measured with the largest issue, placeholders in place of the paths.
-//  - rules part (agents/worker.md): 8576 now; budget 10700 leaves 2124 of margin for new rules. The 2500 margin was the
+//  - rules part (agents/worker.md): 8733 now; budget 10700 leaves 1967 of margin for new rules. The 2500 margin was the
 //    margin when the budget was set in #288, not a permanent floor; only the budget itself is checked.
 //  - task part (everything else: task facts, the bounded issue excerpt of at most 30 lines of 600+ characters):
 //    11132 now with the largest issue; budget 12000 leaves 868 of margin.
-//  - total limit: the sum, 22700 (19252 now; the old fixed limit was 20000, which a long checkout path could exceed).
+//  - total limit: the sum, 22700 (19901 now; the old fixed limit was 20000, which a long checkout path could exceed).
 const RULES_BUDGET = 10700;
 const TASK_BUDGET = 12000;
 
