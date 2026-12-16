@@ -23,10 +23,11 @@ test('build step 5 bumps the version once, right before the merge approval quest
   pin(APPROVAL, /changes only the version lines of the two manifests/);
   pin(APPROVAL, /push only when it exits 0/);
   pin(APPROVAL, /`git merge origin\/<default branch> --no-edit`; bump only after a clean merge/);
-  pin(APPROVAL, /run `git merge --abort` and send it back to the worker as in step 10/);
-  pin(APPROVAL, /Only this version-only commit is not reviewed again; the merge itself is,/);
+  pin(APPROVAL, /If the merge conflicts, run `git merge --abort` and send it back to the worker as in step 10/);
+  pin(APPROVAL, /If the merge was clean but the checks fail after the push, just send it back to the worker; the pushed commits stay and are never force-pushed/);
+  pin(APPROVAL, /A clean merge and this version-only commit are not reviewed again/);
   pin(APPROVAL, /The CI version check fails until this commit, which is expected/);
-  pin(APPROVAL, /the merge itself is, but the question says so and names the new version/);
+  pin(APPROVAL, /the question states that the version-only commit was not reviewed again and names the new version/);
 });
 
 test('T2 and the CI watcher call a failing version check before the bump expected', () => {
