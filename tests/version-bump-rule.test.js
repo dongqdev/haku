@@ -9,19 +9,29 @@ const { sec, pin, checkPinMutations } = require('./scenario-helpers');
 // copy of the file without its phrase.
 const S = {
   APPROVAL: sec('skills/build/SKILL.md', /^5\. \*\*Merge approval\.\*\*/, /^6\. /),
+  VERIFY: sec('skills/build/SKILL.md', /^   - \*\*T2:\*\*/, /^   - \*\*T3/),
+  WATCH: sec('skills/build/SKILL.md', /^10\. \*\*Waiting on state/, /^## /),
   LIGHT: sec('skills/build/SKILL.md', /^   - \*\*Light path:\*\*/, /^3\. /),
   WORKER: sec('agents/worker.md', /^- Never bump the version/, /^- A test never pins/)
 };
-const { APPROVAL, LIGHT, WORKER } = S;
+const { APPROVAL, LIGHT, WORKER, VERIFY, WATCH } = S;
 
 test('build step 5 bumps the version once, right before the merge approval question', () => {
   pin(APPROVAL, /\*\*Version bump \(the only place this is written; workers never bump\):\*\*/);
-  pin(APPROVAL, /right before the question, merge the latest default branch into the task branch/);
+  pin(APPROVAL, /right before the question \(or before an automatic merge\), merge the latest default branch into the task branch/);
   pin(APPROVAL, /run `node scripts\/bump-version\.js` \(base `origin\/<default branch>`\)/);
   pin(APPROVAL, /changes only the version lines of the two manifests/);
   pin(APPROVAL, /push only when it exits 0/);
+  pin(APPROVAL, /`git merge origin\/<default branch> --no-edit`; bump only after a clean merge/);
+  pin(APPROVAL, /run `git merge --abort` and send it back to the worker as in step 10/);
+  pin(APPROVAL, /Only this version-only commit is not reviewed again; the merge itself is,/);
   pin(APPROVAL, /The CI version check fails until this commit, which is expected/);
-  pin(APPROVAL, /so it is not reviewed again, but the question says so and names the new version/);
+  pin(APPROVAL, /the merge itself is, but the question says so and names the new version/);
+});
+
+test('T2 and the CI watcher call a failing version check before the bump expected', () => {
+  pin(VERIFY, /a failing version check before the bump of step 5 is expected and is no failure of the task/);
+  pin(WATCH, /a failing version check before the bump of step 5 is expected, not a task failure/);
 });
 
 test('the light path points to the same bump', () => {
