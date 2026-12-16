@@ -21,6 +21,7 @@ test('worker rule: fail before the fix', () => {
   pin(WORKER, /for a defect fix \(a task of kind bug, or the fix of a review finding\)/);
   pin(WORKER, /temporary worktree where the test files are the new ones but the target source is reverted to the commit before the fix/);
   pin(WORKER, /`- 고치기 전 실패:` line in the PR body's `## 테스트` with the command and the result \(the names of the failing tests\)/);
+  pin(WORKER, /Check the body with `issues.js pr-check --issue N --file <body.md> --kind bug`/);
   pin(WORKER, /the test does not catch the defect: fix the test/);
   pin(WORKER, /Never delete the reproduction test as a temporary artifact/);
 });
@@ -28,7 +29,8 @@ test('worker rule: fail before the fix', () => {
 test('build rule: the orchestrator checks the line', () => {
   pin(BUILD, /look for the `고치기 전 실패:` line in the `## 테스트` of the body/);
   pin(BUILD, /send it back to the worker or check it the same way yourself/);
-  pin(BUILD, /`pr-check` only warns when the PR body of a kind bug task lacks the line; it never blocks/);
+  pin(BUILD, /`pr-check` only warns when the PR body of a kind bug task lacks the line, never blocks/);
+  pin(BUILD, /`--kind bug` states the kind offline, and with `--pr` and no `--kind` it reads the issue's `kind:` label through gh/);
 });
 
 test('every pin is exactly once in its section and fails without the phrase', () => {
@@ -51,34 +53,42 @@ test('failBeforeFixWarnings: missing, empty, in a code block or outside 테스�
   assert.deepStrictEqual(failBeforeFixWarnings(bodyWith(LINE)), []);
 });
 
-test('real CLI: pr-check warns for a kind bug task without the line, not with it, not for other kinds', () => {
+test('real CLI: --kind bug warns offline (no gh call); no flag means no gh call and no warning; --pr reads the label', () => {
   const sb = createSandbox();
   try {
     const issue = kind => ({ title: 't', body: 'b', state: 'OPEN', labels: ['haku', 'type:task', ...(kind ? [`kind:${kind}`] : [])] });
     sb.setGh({ issues: { 7: issue('bug'), 8: issue('dev') } });
     const file = path.join(sb.root, 'body.md');
-    const check = (n, body) => {
+    const check = (n, body, ...more) => {
       fs.writeFileSync(file, body.replace('#7', `#${n}`));
-      return sb.cli('pr-check', '--issue', String(n), '--file', file);
+      return sb.cli('pr-check', '--issue', String(n), '--file', file, ...more);
     };
+    const before = sb.ghCalls().length;
 
-    const without = check(7, bodyWith(''));
+    const without = check(7, bodyWith(''), '--kind', 'bug');
     assert.strictEqual(without.status, 0, without.output);
-    assert.match(without.stdout, /PR 점검 통과/);
     assert.match(without.stdout, /경고: .*고치기 전 실패:/);
-
-    const withLine = check(7, bodyWith(LINE));
+    const withLine = check(7, bodyWith(LINE), '--kind', 'bug');
     assert.strictEqual(withLine.status, 0, withLine.output);
     assert.doesNotMatch(withLine.stdout, /경고/);
+    const dev = check(8, bodyWith(''), '--kind', 'dev');
+    assert.doesNotMatch(dev.stdout, /경고/);
+    const bare = check(7, bodyWith(''));
+    assert.strictEqual(bare.status, 0, bare.output);
+    assert.doesNotMatch(bare.stdout, /경고/);
+    assert.strictEqual(sb.ghCalls().length, before, '--file must not call gh');
 
-    const other = check(8, bodyWith(''));
-    assert.strictEqual(other.status, 0, other.output);
-    assert.doesNotMatch(other.stdout, /경고/);
+    const bad = check(7, bodyWith(''), '--kind', 'bogus');
+    assert.strictEqual(bad.status, 1);
+    assert.match(bad.stderr, /--kind must be one of/);
 
-    fs.writeFileSync(file, bodyWith(''));
-    const json = JSON.parse(sb.cli('pr-check', '--issue', '7', '--file', file, '--json').stdout);
-    assert.strictEqual(json.ok, true);
-    assert.strictEqual(json.warnings.length, 1);
+    // with --pr and no --kind the label is read through gh (the fake gh has no PR 5, so the link check fails, the warning still shows)
+    sb.setGh({ prs: [{ number: 5, state: 'OPEN', closingIssuesReferences: [{ number: 7, repository: { nameWithOwner: 'octo/demo' } }] }] });
+    const viaPr = check(7, bodyWith(''), '--pr', '5');
+    assert.match(viaPr.stdout, /경고: .*고치기 전 실패:/);
+    assert.ok(sb.ghCalls().length > before);
+    const viaPrDev = check(8, bodyWith(''), '--pr', '5');
+    assert.doesNotMatch(viaPrDev.stdout, /경고: .*고치기 전/);
   } finally {
     sb.cleanup();
   }

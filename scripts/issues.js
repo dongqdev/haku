@@ -59,7 +59,7 @@ Usage:
   issues.js scope-add --issue <N> --files <a,b> --reason <text> [--cwd <dir>] [--repo <owner/repo>]
   issues.js branch-protection [--mode <approve-each|auto-when-verified> | --story <N>] [--json] [--repo <owner/repo>]
   issues.js pr-config-changes --pr <number> [--issue <N>] [--json] [--repo <owner/repo>]
-  issues.js pr-check --issue <N> [--file <body.md>] [--pr <number>] [--repo <owner/repo>]
+  issues.js pr-check --issue <N> [--file <body.md>] [--pr <number>] [--kind <design|dev|bug|docs|research|chore>] [--repo <owner/repo>]
   issues.js labels [--apply] [--json] [--repo <owner/repo>]
   issues.js label --issue <N> [--add <a,b>] [--remove <c>] [--repo <owner/repo>]
   issues.js branch --issue <N> --title <text>
@@ -462,16 +462,22 @@ function main(argv) {
       if (!opts.file && opts.pr === undefined) throw new Error('--file <body.md> or --pr <number> is required');
       if (opts.pr !== undefined && !(Number.isInteger(opts.pr) && opts.pr > 0)) throw new Error('--pr needs a pull request number');
       const problems = [];
+      if (opts.kind !== undefined && !['design', 'dev', 'bug', 'docs', 'research', 'chore'].includes(opts.kind)) throw new Error(`--kind must be one of design, dev, bug, docs, research, chore (got "${opts.kind}")`);
       const warnings = [];
       if (opts.file) {
         const text = fs.readFileSync(opts.file, 'utf8');
         problems.push(...checkBody(text, opts.issue).problems);
-        // a warning only: a kind bug task's body should carry the "고치기 전 실패:" line
-        try {
-          if (labelNames(host().getIssue(opts.issue)).includes('kind:bug')) warnings.push(...failBeforeFixWarnings(text));
-        } catch (e) {
-          warnings.push(`이슈 #${opts.issue}의 kind를 읽지 못해 "고치기 전 실패:" 점검을 건너뜁니다: ${String(e.message).split('\n')[0]}`);
+        // a warning only: a kind bug task's body should carry the "고치기 전 실패:" line. --file alone never calls gh:
+        // the kind comes from --kind (offline) or, with --pr, from the issue's label.
+        let kind = opts.kind;
+        if (kind === undefined && opts.pr !== undefined) {
+          try {
+            kind = ['design', 'dev', 'bug', 'docs', 'research', 'chore'].find(k => labelNames(host().getIssue(opts.issue)).includes(`kind:${k}`));
+          } catch (e) {
+            warnings.push(`이슈 #${opts.issue}의 kind를 읽지 못해 "고치기 전 실패:" 점검을 건너뜁니다: ${String(e.message).split('\n')[0]}`);
+          }
         }
+        if (kind === 'bug') warnings.push(...failBeforeFixWarnings(text));
       }
       if (opts.pr !== undefined) problems.push(...checkClosingLink(host(), opts.pr, opts.issue).problems);
       const result = { ok: problems.length === 0, problems, warnings };
