@@ -5,9 +5,18 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-// Key phrases of the build skill pinned by this file: pin() checks one phrase on the text a test reads. The last test
-// of the file reads this file's own pin() calls, so it does not depend on the order the tests run in.
-const pin = (text, re, message) => assert.match(text, re, message);
+// Key phrases of the build skill and the worker agent: pin(SECTION, /phrase/) checks one phrase inside the section of
+// the file where the rule lives. The last test of the file reads this file's own pin() calls and proves each fails on a
+// copy of the file without its phrase.
+const { sec, pin, checkPinMutations } = require('./scenario-helpers');
+const BUILD = 'skills/build/SKILL.md';
+const S = {
+  STEP5: sec(BUILD, /^5\. \*\*Merge approval\.\*\*/, /^6\. /),
+  STEP7: sec(BUILD, /^7\. \*\*Before any further push/, /^8\. /),
+  STEP8: sec(BUILD, /^8\. \*\*Finish the worker\.\*\*/, /^9\. /),
+  WORKER_PUSH: sec('agents/worker.md', /^6\. Before every push/, /^7\. /)
+};
+const { STEP5, STEP7, STEP8, WORKER_PUSH } = S;
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -163,21 +172,19 @@ test('the host asks for every state of a branch\'s pull requests and times every
 });
 
 test('the skills and the worker tell the model about the frozen pull request and the pr-state check', () => {
-  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
-  const build = read('skills/build/SKILL.md');
-  pin(build, /Ask only when every review fix is pushed and the checks pass; never while a review is still running/);
-  pin(build, /the pull request is frozen: no more commits go onto it/);
-  pin(build, /run `issues\.js pr-state --issue N`/);
-  pin(build, /Push only on exit 0/);
-  pin(build, /Any other exit code \(for example 1: the state could not be checked\) also means do not push/);
-  pin(build, /a count of `null` means it could not be determined/);
-  pin(build, /`ignoredFilesDeleted`/);
+  pin(STEP5, /Ask only when every review fix is pushed and the checks pass; never while a review is still running/);
+  pin(STEP5, /the pull request is frozen: no more commits go onto it/);
+  pin(STEP7, /run `issues\.js pr-state --issue N`/);
+  pin(STEP7, /Push only on exit 0/);
+  pin(STEP7, /Any other exit code \(for example 1: the state could not be checked\) also means do not push/);
+  pin(STEP8, /a count of `null` means it could not be determined/);
+  pin(STEP8, /listed in `ignoredFilesDeleted`/);
+  const build = require('./scenario-helpers').readDoc(BUILD);
   assert.strictEqual((build.match(/^8\. /gm) || []).length, 1, 'step numbers must not repeat');
-  pin(build, /holds commits that came after the merged pull request/);
-  pin(build, /`--discard` throws uncommitted files away and is used only after asking the user with a choice question/);
-  const worker = read('agents/worker.md');
-  assert.match(worker, /run `issues\.js pr-state --issue N`/);
-  assert.match(worker, /Push only if it exits 0/);
+  pin(STEP8, /holds commits that came after the merged pull request/);
+  pin(STEP8, /`--discard` throws uncommitted files away and is used only after asking the user with a choice question/);
+  pin(WORKER_PUSH, /run `issues\.js pr-state --issue N`/);
+  pin(WORKER_PUSH, /Push only if it exits 0/);
 });
 
 // ---- holes found in review: HEAD off the branch, half-done operations, ref matching, races, ignored files
@@ -321,16 +328,7 @@ test('every kind of operation in progress is refused', () => {
   }
 });
 
-test('mutation: each pinned phrase occurs exactly once in the real build skill, and without it the pin fails', () => {
-  const fs = require('fs');
-  const real = fs.readFileSync(require('path').join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+test('mutation: each pinned phrase occurs exactly once in its section of the real file, and without it the same pin fails', () => {
   const source = fs.readFileSync(__filename, 'utf8');
-  const pins = [...source.matchAll(/^\s*pin\(\w+, (\/(?:\\.|[^\/\\\n])+\/[a-z]*)\)/gm)].map(m => new Function('return ' + m[1])());
-  assert.ok(pins.length > 0 && pins.length === (source.match(/^\s*pin\(\w+, \//gm) || []).length, 'every pin() call must carry a regex literal');
-  for (const re of pins) {
-    assert.match(real, re);
-    const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
-    assert.strictEqual((real.match(g) || []).length, 1, `the phrase must occur once in the file: ${re}`);
-    assert.doesNotMatch(real.replace(g, ''), re);
-  }
+  assert.ok(checkPinMutations(source, S) >= 10);
 });

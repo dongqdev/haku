@@ -3,9 +3,19 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-// Key phrases of the build skill pinned by this file: pin() checks one phrase on the text a test reads. The last test
-// of the file reads this file's own pin() calls, so it does not depend on the order the tests run in.
-const pin = (text, re, message) => assert.match(text, re, message);
+// Key phrases of the build skill and the worker agent: pin(SECTION, /phrase/) checks one phrase inside the section of
+// the file where the rule lives. The last test of the file reads this file's own pin() calls and proves each fails on
+// a copy of the file without its phrase.
+const { sec, pin, checkPinMutations } = require('./scenario-helpers');
+const BUILD = 'skills/build/SKILL.md';
+const S = {
+  BUILD_STEP2: sec(BUILD, /^2\. \*\*Start a worker per task\.\*\*/, /^3\. /),
+  BUILD_STEP3: sec(BUILD, /^3\. \*\*Collect the result\.\*\*/, /^4\. /),
+  BUILD_STEP8: sec(BUILD, /^8\. \*\*Finish the worker\.\*\*/, /^9\. /),
+  WORKER_SESSION: sec('agents/worker.md', /^## When you run as a session/),
+  WORKER_RULES: sec('agents/worker.md', /^5\. Never push or merge/, /^6\. /)
+};
+const { BUILD_STEP2, BUILD_STEP3, BUILD_STEP8, WORKER_SESSION, WORKER_RULES } = S;
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -451,20 +461,18 @@ test('issues.js config prints the effective settings', () => {
 
 test('the skill, the worker rules and the README describe the two worker modes and the blocked-session case', () => {
   const read = f => fs.readFileSync(path.join(pluginRoot, f), 'utf8').replace(/\r\n/g, '\n');
-  const build = read('skills/build/SKILL.md');
-  pin(build, /issues\.js worker-mode --issue N` prints `mode`: `subagent` \(the default\) or `session`/);
-  pin(build, /issues\.js worker-launch --issue N --orchestrator <your session name>/);
-  pin(build, /ListAgents \(it says "This session is <name>"\)/);
-  pin(build, /do not poll, and end your turn while you wait/);
-  pin(build, /the user never types into a worker session/);
-  pin(build, /A silent worker may be blocked, not slow/);
-  pin(build, /`sessionState` `blocked` means it is waiting for a permission approval that nobody has given/);
-  pin(build, /never keep waiting for a blocked worker/);
-  pin(build, /also stops and removes its session once the worktree is gone/);
-  pin(build, /`\.haku-issue\.md` in the worktree \(git ignores it\)/);
-  assert.match(read('agents/worker.md'), /## When you run as a session/);
-  assert.match(read('agents/worker.md'), /Your full issue text is in `\.haku-issue\.md` in your worktree\. git ignores it; never commit it/);
-  assert.match(read('agents/worker.md'), /Never edit `\.haku\/`, `\.claude\/`, workflow files/);
+  pin(BUILD_STEP2, /issues\.js worker-mode --issue N` prints `mode`: `subagent` \(the default\) or `session`/);
+  pin(BUILD_STEP2, /issues\.js worker-launch --issue N --orchestrator <your session name>/);
+  pin(BUILD_STEP2, /ListAgents \(it says "This session is <name>"\)/);
+  pin(BUILD_STEP3, /do not poll, and end your turn while you wait/);
+  pin(BUILD_STEP3, /the user never types into a worker session/);
+  pin(BUILD_STEP3, /A silent worker may be blocked, not slow/);
+  pin(BUILD_STEP3, /`sessionState` `blocked` means it is waiting for a permission approval that nobody has given/);
+  pin(BUILD_STEP3, /never keep waiting for a blocked worker/);
+  pin(BUILD_STEP8, /also stops and removes its session once the worktree is gone/);
+  pin(BUILD_STEP2, /`\.haku-issue\.md` in the worktree \(git ignores it\)/);
+  pin(WORKER_SESSION, /Your full issue text is in `\.haku-issue\.md` in your worktree\. git ignores it; never commit it/);
+  pin(WORKER_RULES, /Never edit `\.haku\/`, `\.claude\/`, workflow files/);
   const readme = read('README.en.md');
   assert.match(readme, /<summary>Workers<\/summary>/);
   assert.match(readme, /"workerMode": "session"/);
@@ -614,16 +622,7 @@ test('a launch passes the worker limit on and reports a dependency closed as not
   assert.throws(() => launchWorker({ ...args, host: { ...closedHost, getIssue: n => (n === 13 ? { ...found, number: 13 } : closedHost.getIssue(n)) }, issue: 13, maxWorkers: 1, spawn: okSpawn([]) }), /worker limit reached \(1\/1/);
 });
 
-test('mutation: each pinned phrase occurs exactly once in the real build skill, and without it the pin fails', () => {
-  const fs = require('fs');
-  const real = fs.readFileSync(require('path').join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+test('mutation: each pinned phrase occurs exactly once in its section of the real file, and without it the same pin fails', () => {
   const source = fs.readFileSync(__filename, 'utf8');
-  const pins = [...source.matchAll(/^\s*pin\(\w+, (\/(?:\\.|[^\/\\\n])+\/[a-z]*)\)/gm)].map(m => new Function('return ' + m[1])());
-  assert.ok(pins.length > 0 && pins.length === (source.match(/^\s*pin\(\w+, \//gm) || []).length, 'every pin() call must carry a regex literal');
-  for (const re of pins) {
-    assert.match(real, re);
-    const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
-    assert.strictEqual((real.match(g) || []).length, 1, `the phrase must occur once in the file: ${re}`);
-    assert.doesNotMatch(real.replace(g, ''), re);
-  }
+  assert.ok(checkPinMutations(source, S) >= 10);
 });

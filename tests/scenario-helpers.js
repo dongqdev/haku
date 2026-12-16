@@ -191,4 +191,66 @@ function startWorker(sb, issue, title = 'scenario work') {
   return record;
 }
 
-module.exports = { createSandbox, startWorker, taskIssue, GH_SKIP, CLI };
+
+// ---- Rule-text checks (used by the tests that pin key phrases of skills/ and agents/ files) ----
+// A rule lives in one section of a file. A section starts at the first line that matches `start` and ends before the
+// next line that matches `end`; without `end` it ends before the next markdown heading of the same or a higher level
+// (so `start` must then be a heading). A pin checks one key phrase inside that section only, not anywhere in the file.
+const DOC_ROOT = path.join(__dirname, '..');
+const readDoc = f => fs.readFileSync(path.join(DOC_ROOT, f), 'utf8').replace(/\r\n/g, '\n');
+
+function cutSection(text, start, end) {
+  const lines = text.split('\n');
+  const from = lines.findIndex(l => start.test(l));
+  if (from < 0) return null;
+  let to = lines.length;
+  let stop = end;
+  if (!stop) {
+    const level = (lines[from].match(/^(#+) /) || [])[1];
+    if (!level) throw new Error(`a section without an end pattern must start at a heading: ${start}`);
+    stop = new RegExp(`^#{1,${level.length}} `);
+  }
+  for (let i = from + 1; i < lines.length; i++) if (stop.test(lines[i])) { to = i; break; }
+  return lines.slice(from, to).join('\n');
+}
+
+// sec('skills/build/SKILL.md', /^## Loop/) or sec(file, /^4\. \*\*Verify/, /^5\. /)
+const sec = (file, start, end) => ({
+  file, start, end,
+  text: () => {
+    const t = cutSection(readDoc(file), start, end);
+    assert.ok(t !== null, `${file}: section ${start} not found`);
+    return t;
+  }
+});
+
+const pin = (section, re, message) => assert.match(section.text(), re, message);
+
+// the same section of a copy of the file with `re` removed from it
+const mutatedSection = (section, re) => {
+  const whole = readDoc(section.file);
+  const real = cutSection(whole, section.start, section.end);
+  const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+  return { real, count: (real.match(g) || []).length, mutated: cutSection(whole.replace(real, real.replace(g, '')), section.start, section.end) };
+};
+
+// Reads the pin(NAME, /regex/) calls of a test file and, for each, checks that the phrase occurs exactly once in its
+// section of the real file and that the same pin fails on a copy of the file without the phrase.
+// `sections` maps the NAME used in the calls to a sec(...). Returns the number of pins checked.
+function checkPinMutations(source, sections) {
+  const calls = [...source.matchAll(/^\s*pin\((\w+), (\/(?:\\.|[^\/\\\n])+\/[a-z]*)[,)]/gm)];
+  assert.ok(calls.length > 0 && calls.length === (source.match(/^\s*pin\(\w+, \//gm) || []).length, 'every pin() call must carry a regex literal');
+  for (const [, name, literal] of calls) {
+    const section = sections[name];
+    assert.ok(section, `unknown section ${name}`);
+    const re = new Function('return ' + literal)();
+    assert.match(section.text(), re, `${name}: ${re}`);
+    const { count, mutated } = mutatedSection(section, re);
+    assert.strictEqual(count, 1, `${name}: the phrase must occur once in its section: ${re}`);
+    // a copy that lost the section itself (the phrase was its first line) fails the pin as well
+    assert.ok(mutated === null || !re.test(mutated), `${name}: the pin must fail on a copy without the phrase: ${re}`);
+  }
+  return calls.length;
+}
+
+module.exports = { createSandbox, startWorker, taskIssue, GH_SKIP, CLI, readDoc, cutSection, sec, pin, mutatedSection, checkPinMutations };
