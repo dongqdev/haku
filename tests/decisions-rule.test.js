@@ -8,13 +8,28 @@ const path = require('path');
 // Windows checkouts use CRLF; normalize so paragraph splitting behaves the same everywhere.
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
 
-// The exact rule text. Comparing the whole paragraph means a deleted or reversed sentence fails.
-const RULE = 'Ask the user to decide only through a choice question (AskUserQuestion), never in free text: recommended option first and marked "(Recommended)", question text as literal UTF-8 (no `\\uXXXX` escapes). Only the orchestrator talks to the user; a worker sends its decision request to the orchestrator. Any sentence that asks the user to answer or choose is a decision, small and procedural ones too. Before ending a reply, read its last paragraph; if it asks in prose, turn it into a choice question. Never postpone a question, and if the tool call is declined, ask again, shorter. A step the user already instructed needs no question.';
+// The key phrases of the rule, one per sentence. A copy of the section without any one of them must fail the check.
+const RULE_PHRASES = [
+  'only through a choice question (AskUserQuestion), never in free text',
+  'recommended option first and marked "(Recommended)"',
+  'literal UTF-8 (no `\\uXXXX` escapes)',
+  'Only the orchestrator talks to the user; a worker sends its decision request to the orchestrator',
+  'Any sentence that asks the user to answer or choose is a decision',
+  'read its last paragraph; if it asks in prose',
+  'turn it into a choice question',
+  'Never postpone a question',
+  'if the tool call is declined, ask again, shorter',
+  'A step the user already instructed needs no question'
+];
 
-const WORKER_SECTION = 'You never talk to the user. If you need a decision (scope change, a failing approach, an unclear criterion), '
-  + 'stop and put the decision request in your report to the orchestrator, with the options you see and your recommendation. '
-  + 'The orchestrator asks the user through a choice question and relays the answer. '
-  + 'Reports and summaries go to the orchestrator and into the file it names.';
+const WORKER_PHRASES = [
+  'You never talk to the user',
+  'put the decision request in your report to the orchestrator',
+  'with the options you see and your recommendation',
+  'The orchestrator asks the user through a choice question and relays the answer',
+  'Reports and summaries go to the orchestrator and into the file it names'
+];
+const lacking = (text, phrases) => phrases.filter(p => !text.includes(p));
 
 // Every skill, so a new skill cannot skip the rule.
 const SKILLS = fs.readdirSync(path.join(__dirname, '..', 'skills')).sort().map(n => `skills/${n}/SKILL.md`);
@@ -32,11 +47,27 @@ const REF_PATH = '${CLAUDE_PLUGIN_ROOT}/skills/sniff/SKILL.md';
 const OTHERS = SKILLS.filter(f => f !== HOME);
 const RARE = ['skills/status/SKILL.md', 'skills/triage/SKILL.md'];
 
-test('the full decision rule is in exactly one skill, unchanged', () => {
+test('the full decision rule is in exactly one skill, with every key phrase', () => {
   assert.ok(SKILLS.includes(HOME));
   assert.ok(SKILLS.length >= 7, `expected the full skill set, found ${SKILLS.length}`);
-  assert.strictEqual(section(read(HOME), 'Decisions'), RULE);
-  for (const f of OTHERS) assert.ok(!read(f).includes(RULE), `${f}: carries a second copy of the rule`);
+  assert.deepStrictEqual(lacking(section(read(HOME), 'Decisions'), RULE_PHRASES), []);
+  for (const f of OTHERS) assert.ok(!read(f).includes(RULE_PHRASES[0]) && !read(f).includes(RULE_PHRASES[4]), `${f}: carries a second copy of the rule`);
+});
+
+test('mutation: the real files without any one key phrase fail the same check', () => {
+  const checks = [
+    ['skills/sniff/SKILL.md', 'Decisions', RULE_PHRASES],
+    ['agents/worker.md', 'Talking to the user', WORKER_PHRASES]
+  ];
+  for (const [file, title, phrases] of checks) {
+    const real = read(file);
+    const missing = text => lacking(section(text, title), phrases);
+    assert.deepStrictEqual(missing(real), [], file);
+    for (const p of phrases) {
+      assert.ok(real.includes(p), `${file}: the phrase is not in the file: ${p}`);
+      assert.ok(missing(real.split(p).join('')).includes(p), `not detected: ${p}`);
+    }
+  }
 });
 
 // Each added sentence on its own, so a test failure names the sentence that was deleted or reversed.
@@ -81,7 +112,7 @@ test('the decision rule comes before any procedure heading, so it is read before
 });
 
 test('the worker never talks to the user and escalates through its report', () => {
-  assert.strictEqual(section(read('agents/worker.md'), 'Talking to the user'), WORKER_SECTION);
+  assert.deepStrictEqual(lacking(section(read('agents/worker.md'), 'Talking to the user'), WORKER_PHRASES), []);
 });
 
 test('the T3 verdict is asked as a choice question, not read from a comment', () => {

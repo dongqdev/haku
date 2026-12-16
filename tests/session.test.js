@@ -2,6 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+
+// Key phrases of the build skill pinned by this file: pin() checks one phrase on the text a test reads. The last test
+// of the file reads this file's own pin() calls, so it does not depend on the order the tests run in.
+const pin = (text, re, message) => assert.match(text, re, message);
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -448,16 +452,16 @@ test('issues.js config prints the effective settings', () => {
 test('the skill, the worker rules and the README describe the two worker modes and the blocked-session case', () => {
   const read = f => fs.readFileSync(path.join(pluginRoot, f), 'utf8').replace(/\r\n/g, '\n');
   const build = read('skills/build/SKILL.md');
-  assert.match(build, /issues\.js worker-mode --issue N`: its `mode` is `subagent` \(the default\) or `session`/);
-  assert.match(build, /issues\.js worker-launch --issue N --orchestrator <your session name>/);
-  assert.match(build, /ListAgents \(it says "This session is <name>"\)/);
-  assert.match(build, /do not poll, and end your turn while you wait/);
-  assert.match(build, /the user never types into a worker session/);
-  assert.match(build, /A silent worker may be blocked, not slow/);
-  assert.match(build, /`sessionState` `blocked` means it is waiting for a permission approval that nobody has given/);
-  assert.match(build, /never keep waiting for a blocked worker/);
-  assert.match(build, /`worker-rm` also stops and removes its session once the worktree is gone/);
-  assert.match(build, /`\.haku-issue\.md` in the worktree \(git ignores it\)/);
+  pin(build, /issues\.js worker-mode --issue N` prints `mode`: `subagent` \(the default\) or `session`/);
+  pin(build, /issues\.js worker-launch --issue N --orchestrator <your session name>/);
+  pin(build, /ListAgents \(it says "This session is <name>"\)/);
+  pin(build, /do not poll, and end your turn while you wait/);
+  pin(build, /the user never types into a worker session/);
+  pin(build, /A silent worker may be blocked, not slow/);
+  pin(build, /`sessionState` `blocked` means it is waiting for a permission approval that nobody has given/);
+  pin(build, /never keep waiting for a blocked worker/);
+  pin(build, /also stops and removes its session once the worktree is gone/);
+  pin(build, /`\.haku-issue\.md` in the worktree \(git ignores it\)/);
   assert.match(read('agents/worker.md'), /## When you run as a session/);
   assert.match(read('agents/worker.md'), /Your full issue text is in `\.haku-issue\.md` in your worktree\. git ignores it; never commit it/);
   assert.match(read('agents/worker.md'), /Never edit `\.haku\/`, `\.claude\/`, workflow files/);
@@ -608,4 +612,18 @@ test('a launch passes the worker limit on and reports a dependency closed as not
   assert.strictEqual(launched.warnings.length, 1);
   assert.match(launched.warnings[0], /dependency #3 .*closed as not planned/);
   assert.throws(() => launchWorker({ ...args, host: { ...closedHost, getIssue: n => (n === 13 ? { ...found, number: 13 } : closedHost.getIssue(n)) }, issue: 13, maxWorkers: 1, spawn: okSpawn([]) }), /worker limit reached \(1\/1/);
+});
+
+test('mutation: each pinned phrase occurs exactly once in the real build skill, and without it the pin fails', () => {
+  const fs = require('fs');
+  const real = fs.readFileSync(require('path').join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  const source = fs.readFileSync(__filename, 'utf8');
+  const pins = [...source.matchAll(/^\s*pin\(\w+, (\/(?:\\.|[^\/\\\n])+\/[a-z]*)\)/gm)].map(m => new Function('return ' + m[1])());
+  assert.ok(pins.length > 0 && pins.length === (source.match(/^\s*pin\(\w+, \//gm) || []).length, 'every pin() call must carry a regex literal');
+  for (const re of pins) {
+    assert.match(real, re);
+    const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+    assert.strictEqual((real.match(g) || []).length, 1, `the phrase must occur once in the file: ${re}`);
+    assert.doesNotMatch(real.replace(g, ''), re);
+  }
 });

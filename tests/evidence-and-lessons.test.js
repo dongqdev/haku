@@ -2,6 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+
+// Key phrases of the build skill pinned by this file: pin() checks one phrase on the text a test reads. The last test
+// of the file reads this file's own pin() calls, so it does not depend on the order the tests run in.
+const pin = (text, re, message) => assert.match(text, re, message);
 const fs = require('fs');
 const path = require('path');
 
@@ -30,22 +34,22 @@ test('build: evidence section is short', () => {
 });
 
 test('build: a claim of completion names its evidence in the same message', () => {
-  assert.match(EVID, /names its evidence in the same message/);
-  assert.match(EVID, /the command that was run and its result/);
-  assert.match(EVID, /check list and the verification record/);
-  assert.match(EVID, /ready to merge, verified, CI passed/);
+  pin(EVID, /names its evidence in the same message/);
+  pin(EVID, /the command that was run and its result/);
+  pin(EVID, /check list and the verification record/);
+  pin(EVID, /ready to merge, verified, CI passed/);
 });
 
 test('build: an impression is never evidence', () => {
-  assert.match(EVID, /An impression is never evidence/);
+  pin(EVID, /An impression is never evidence/);
 });
 
 test('build: missing evidence says the Korean fallback and does not claim completion', () => {
-  assert.match(EVID, /missing or could not be read, the message says "확인하지 못함" and does not claim completion/);
+  pin(EVID, /missing or could not be read, the message says "확인하지 못함" and does not claim completion/);
 });
 
 test('build: the rule also applies when reporting to another session', () => {
-  assert.match(EVID, /same applies when reporting to another session/);
+  pin(EVID, /same applies when reporting to another session/);
 });
 
 test('worker: a passed-tests claim needs the real command and its output', () => {
@@ -94,4 +98,18 @@ test('retro: failing items go to a dropped list shown with the proposals', () =>
   assert.match(LESSON, /An item that fails any of them is not proposed/);
   assert.match(LESSON, /separate short "dropped" list with the criterion it failed/);
   assert.match(LESSON, /Show the dropped list to the user together with the proposals/);
+});
+
+test('mutation: each pinned phrase occurs exactly once in the real build skill, and without it the pin fails', () => {
+  const fs = require('fs');
+  const real = fs.readFileSync(require('path').join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  const source = fs.readFileSync(__filename, 'utf8');
+  const pins = [...source.matchAll(/^\s*pin\(\w+, (\/(?:\\.|[^\/\\\n])+\/[a-z]*)\)/gm)].map(m => new Function('return ' + m[1])());
+  assert.ok(pins.length > 0 && pins.length === (source.match(/^\s*pin\(\w+, \//gm) || []).length, 'every pin() call must carry a regex literal');
+  for (const re of pins) {
+    assert.match(real, re);
+    const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+    assert.strictEqual((real.match(g) || []).length, 1, `the phrase must occur once in the file: ${re}`);
+    assert.doesNotMatch(real.replace(g, ''), re);
+  }
 });

@@ -206,3 +206,18 @@ test('build step 6: installing in the verification worktree must not modify trac
     /a merge from before the last reopen of a task does not count/
   ]);
 });
+
+test('build step 5: the story\'s Merge-Mode line decides, the repository mergeMode is only the fallback, and exit 3 or a failure means ask', () => {
+  guarded('skills/build/SKILL.md', loopStep(5, '\n6. **'), [
+    /only while `issues\.js branch-protection --story <story issue>` exits 0/,
+    /the story's `Merge-Mode:` line decides and the repository's `mergeMode` is only the fallback when the story has none/,
+    /exits 3 when the host's protection does not allow that mode; exit 3, any other exit code or a failed run means ask the user/
+  ]);
+});
+
+test('build judgment rules: a delegation never answers a gate, and branch-protection is not a fix-the-item gate', () => {
+  guarded('skills/build/SKILL.md', between('\n**Judgment rules**', '\n## '), [
+    /A delegation covers scope changes only \(step 3\) and never widens the scope silently; every other decision a step gives to the user .*`retro-done --skip`, a T3 verdict\) is still asked/,
+    /`branch-protection` is different: exit 3 or any failure means ask the user/
+  ]);
+});

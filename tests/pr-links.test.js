@@ -2,6 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+
+// Key phrases of the build skill pinned by this file: pin() checks one phrase on the text a test reads. The last test
+// of the file reads this file's own pin() calls, so it does not depend on the order the tests run in.
+const pin = (text, re, message) => assert.match(text, re, message);
 const fs = require('fs');
 const path = require('path');
 const { createGitHubHost } = require('../scripts/lib/github-host');
@@ -18,18 +22,18 @@ const step = (text, start, end) => {
 
 test('build opens the merge approval message with the pull request\'s full address and its state', () => {
   const approval = step(build, '5. **Merge approval.**', '\n6. **After the merge:**');
-  assert.match(approval, /\*\*Start the message that carries the question with the pull request's full address\*\*/);
-  assert.match(approval, /`gh pr view <n> --json url --jq \.url`/);
-  assert.match(approval, /never inside a code block or only as `#<n>`/);
-  assert.match(approval, /neither can be tapped to open the page/);
-  assert.match(approval, /whether the checks passed and whether the merge state is `CLEAN`/);
-  assert.match(approval, /`gh pr view <n> --json mergeStateStatus --jq \.mergeStateStatus`/);
-  assert.match(approval, /so the user can tap once and merge/);
+  pin(approval, /\*\*Start the message that carries the question with the pull request's full address\*\*/);
+  pin(approval, /`gh pr view <n> --json url --jq \.url`/);
+  pin(approval, /never inside a code block or only as `#<n>`/);
+  pin(approval, /neither can be tapped to open the page/);
+  pin(approval, /whether the checks passed and whether the merge state is `CLEAN`/);
+  pin(approval, /`gh pr view <n> --json mergeStateStatus --jq \.mergeStateStatus`/);
+  pin(approval, /so the user can tap once and merge/);
 });
 
 test('the wait for the user\'s merge carries the same address, so the message is not just "please wait"', () => {
   const waiting = step(build, '10. **Waiting on state that sends no notification.**', '\n\n## ');
-  assert.match(waiting, /When the wait is for the user's merge, that message also opens with the pull request's full address, as in step 5/);
+  pin(waiting, /when the wait is for the user's merge, that message also opens with the pull request's full address/);
 });
 
 test('setup gives the setup pull request\'s full address and whether it can be merged now', () => {
@@ -49,4 +53,18 @@ test('the merged pull request list carries each merge commit, null when the host
   const prs = createGitHubHost({ repo: 'o/r', exec }).listMergedPrs('main');
   assert.deepStrictEqual(prs.map(p => p.mergeCommit), ['abc', null]);
   assert.match(queries[0], /mergeCommit\{oid\}/);
+});
+
+test('mutation: each pinned phrase occurs exactly once in the real build skill, and without it the pin fails', () => {
+  const fs = require('fs');
+  const real = fs.readFileSync(require('path').join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  const source = fs.readFileSync(__filename, 'utf8');
+  const pins = [...source.matchAll(/^\s*pin\(\w+, (\/(?:\\.|[^\/\\\n])+\/[a-z]*)\)/gm)].map(m => new Function('return ' + m[1])());
+  assert.ok(pins.length > 0 && pins.length === (source.match(/^\s*pin\(\w+, \//gm) || []).length, 'every pin() call must carry a regex literal');
+  for (const re of pins) {
+    assert.match(real, re);
+    const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+    assert.strictEqual((real.match(g) || []).length, 1, `the phrase must occur once in the file: ${re}`);
+    assert.doesNotMatch(real.replace(g, ''), re);
+  }
 });

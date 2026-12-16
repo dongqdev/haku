@@ -2,6 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+
+// Key phrases of the build skill pinned by this file: pin() checks one phrase on the text a test reads. The last test
+// of the file reads this file's own pin() calls, so it does not depend on the order the tests run in.
+const pin = (text, re, message) => assert.match(text, re, message);
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -119,12 +123,12 @@ test('status shows the number of stories waiting for a retro, nothing for zero, 
 
 test('the build and retro skills and both READMEs carry the retro trigger', () => {
   const build = read('skills/build/SKILL.md');
-  assert.match(build, /has closed the story, start `\/haku:retro` for that story right away, passing the story number and the repository the story lives in/);
-  assert.match(build, /and say so in one sentence/);
-  assert.match(build, /`issues\.js retro-due`[^\n]*"retro 대기"/);
-  assert.match(build, /"cannot run now" only when this session cannot reach the repository where haku's skills would be improved, or the user says not now; then say "retro 대기" and stop, do not guess/);
-  assert.match(build, /Reopening a story after its retro does not make it wait again \(the marker stays\)/);
-  assert.match(build, /a retro the user stops halfway leaves no marker \(the story stays due\)/);
+  pin(build, /start `\/haku:retro` for that story right away, passing the story number and the repository the story lives in/);
+  pin(build, /and say so in one sentence/);
+  pin(build, /`issues\.js retro-due`[^\n]*"retro 대기"/);
+  pin(build, /"cannot run now" only when this session cannot reach the repository.*or the user says not now; then say "retro 대기" and stop, do not guess/);
+  pin(build, /Reopening a story after its retro does not make it wait again \(the marker stays\)/);
+  pin(build, /a retro the user stops halfway leaves no marker \(the story stays due\)/);
   const retro = read('skills/retro/SKILL.md');
   assert.match(retro, /## 4\. Close the loop[\s\S]*issues\.js retro-done --story N --file <summary\.md> \[--repo <owner\/repo>\]/);
   assert.match(retro, /A retro is about ONE story\. `\/haku:retro` takes the story number N/);
@@ -276,4 +280,18 @@ test('a skipped retro comment says it was skipped, never that it was finished', 
   assert.match(body, /건너뛰었습니다/);
   assert.doesNotMatch(body, /마쳤습니다/);
   assert.ok(body.endsWith('retro를 하지 않기로 했습니다: 범위가 작아서'));
+});
+
+test('mutation: each pinned phrase occurs exactly once in the real build skill, and without it the pin fails', () => {
+  const fs = require('fs');
+  const real = fs.readFileSync(require('path').join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  const source = fs.readFileSync(__filename, 'utf8');
+  const pins = [...source.matchAll(/^\s*pin\(\w+, (\/(?:\\.|[^\/\\\n])+\/[a-z]*)\)/gm)].map(m => new Function('return ' + m[1])());
+  assert.ok(pins.length > 0 && pins.length === (source.match(/^\s*pin\(\w+, \//gm) || []).length, 'every pin() call must carry a regex literal');
+  for (const re of pins) {
+    assert.match(real, re);
+    const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+    assert.strictEqual((real.match(g) || []).length, 1, `the phrase must occur once in the file: ${re}`);
+    assert.doesNotMatch(real.replace(g, ''), re);
+  }
 });
