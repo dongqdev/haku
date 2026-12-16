@@ -39,6 +39,14 @@ test('glob overlap approximation: prefix folders, ** and concrete paths under a 
   assert.strictEqual(count([[['src/a.js']], [['src/b.js']]]), 0);
 });
 
+test('a folder entry overlaps a glob with a shorter literal prefix; backslash paths match', () => {
+  assert.strictEqual(count([[['src/lib']], [['src/**/*.test.js']]]), 1);
+  assert.strictEqual(count([[['src/lib/']], [['src/**/*.test.js']]]), 1);
+  assert.strictEqual(count([[['extension/']], [['**/*.js']]]), 1);
+  assert.strictEqual(count([[['docs/x']], [['src/**/*.js']]]), 0);
+  assert.strictEqual(count([[['.\\src\\a.js']], [['src/a.js']]]), 1);
+});
+
 test('dependsOn orders a pair, directly or transitively, in either direction', () => {
   assert.strictEqual(count([[['a.js']], [['a.js'], ['t0']]]), 0);
   assert.strictEqual(count([[['a.js'], ['t1']], [['b.js']]]), 0);
@@ -50,7 +58,7 @@ test('dependsOn orders a pair, directly or transitively, in either direction', (
 test('plugin repository: shared default entries do not overlap; other repository: README.md does', () => {
   const tasks = [[['README.md', 'README.en.md', '.claude-plugin/**', 'a.js']], [['README.md', 'README.en.md', '.claude-plugin/**', 'b.js']]];
   assert.strictEqual(count(tasks, plugin), 0);
-  assert.strictEqual(count(tasks, null), 0);
+  assert.ok(count(tasks, null) >= 1, 'unknown tree counts shared entries');
   assert.strictEqual(count(tasks, plain), 1);
   assert.ok(overlapWarnings(draft(tasks), plain)[0].includes('README.md'));
 });

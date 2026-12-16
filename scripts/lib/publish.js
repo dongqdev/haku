@@ -266,10 +266,10 @@ function renderBody(entry, numbers, children = []) {
 // folder prefix (the text before the first wildcard, cut at the last "/") is a prefix of the other's. "**" and "*"
 // match anything below their prefix, so "src/*.js" and "src/*.css" count as overlapping, and a glob without a
 // folder ("*.md") overlaps every other glob. A glob against a concrete path is matched exactly.
-// In a plugin repository (default branch root has .claude-plugin/, or the tree is unknown) the shared default
+// In a plugin repository (default branch root has .claude-plugin/) the shared default
 // entries do not count, as for the default scope rule; elsewhere README.md counts.
 const LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|Gemfile\.lock|poetry\.lock|composer\.lock|go\.sum|Pipfile\.lock)$/;
-const tidyEntry = g => String(g).trim().replace(/^[`'"]+|[`'"]+$/g, '').replace(/^\.?\//, '').replace(/\\/g, '/');
+const tidyEntry = g => String(g).trim().replace(/\\/g, '/').replace(/^[`'"]+|[`'"]+$/g, '').replace(/^\.?\//, '');
 const isShared = e => e === 'README.md' || e === 'README.en.md' || e === '.claude-plugin' || e.startsWith('.claude-plugin/');
 const hasWild = e => /[*?{]/.test(e);
 const globPrefix = e => { const lit = e.slice(0, e.search(/[*?{]/)); return lit.slice(0, lit.lastIndexOf('/') + 1); };
@@ -289,12 +289,17 @@ function entriesOverlap(a, b) {
     return x.startsWith(y) || y.startsWith(x);
   }
   const [g, c] = wa ? [a, folderOf(b)] : [b, folderOf(a)];
-  return matcher(g, { anywhere: false })(c) || globPrefix(g).startsWith(`${c}/`);
+  // A wildcard-free name is a folder too (as in the scope matcher), so lean toward warning when the folder and
+  // the glob's literal prefix lie on one path, only a "**" glob reaches below its prefix; e.g. "src/lib" against "src/**/*.test.js" or "**/*.js".
+  const gp = globPrefix(g);
+  return matcher(g, { anywhere: false })(c) || gp.startsWith(`${c}/`) || (g.includes('**') && `${c}/`.startsWith(gp));
 }
 
 function overlapWarnings(draft, files = null) {
   const warnings = [];
-  const plugin = !Array.isArray(files) || files.some(f => f.startsWith('.claude-plugin/'));
+  // An unreadable tree (files null) counts the shared entries as overlap: a non-plugin repository without a
+  // default branch must still be warned about README.md, and extra noise in a plugin repository is acceptable.
+  const plugin = Array.isArray(files) && files.some(f => f.startsWith('.claude-plugin/'));
   const tasks = [];
   for (const m of (draft && draft.milestones) || []) {
     for (const t of m.tasks || []) {
