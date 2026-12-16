@@ -143,6 +143,7 @@ The owner of a story, milestone or task is the host's **assignee** (`assignee` i
 - A PR never closes a story or milestone directly; roll-up does, after children close.
 - Closing keywords inside code fences / quotes and references to other repositories are ignored.
 - `publish` and `reconcile` are dry-run unless `--apply` is given.
+- `publish` warns about task pairs whose scopes overlap with no `dependsOn` order between them (never blocks).
 
 </details>
 
