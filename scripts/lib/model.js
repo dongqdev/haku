@@ -177,7 +177,25 @@ function slugify(text) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 40) || 'task';
+    .replace(/-+$/, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+}
+
+// Git ref rules plus a conservative character set (letters, digits, '-', '/').
+function assertSafeBranch(name) {
+  const bad = !/^[A-Za-z0-9\/-]+$/.test(name) || name.startsWith('-') || name.includes('..') ||
+    name.includes('@{') || name.endsWith('.') || name.endsWith('.lock') || name.endsWith('/') || name.includes('//');
+  if (bad) throw new Error(`unsafe branch name: ${name}`);
+  return name;
+}
+
+// task/<number>-<ascii slug>, or task/<number> when the title leaves no ASCII word.
+function branchName(issue, title) {
+  const n = Number(issue);
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`invalid issue number: ${issue}`);
+  const slug = slugify(stripPrefix(title));
+  return assertSafeBranch(slug ? `task/${n}-${slug}` : `task/${n}`);
 }
 
 module.exports = {
@@ -212,5 +230,7 @@ module.exports = {
   TRUSTED_ASSOCIATIONS,
   isTrustedAuthor,
   slugify,
+  branchName,
+  assertSafeBranch,
   stripNonClaims
 };
