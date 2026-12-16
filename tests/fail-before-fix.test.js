@@ -20,12 +20,12 @@ const { WORKER, BUILD } = S;
 test('worker rule: fail before the fix', () => {
   pin(WORKER, /for a defect fix \(a task of kind bug, or the fix of a review finding\)/);
   pin(WORKER, /temporary worktree where the test files are the new ones but the target source is reverted to the commit before the fix/);
-  pin(WORKER, /`- 고치기 전 실패:` line in the PR body's `## 테스트` with the command and the result \(the names of the failing tests\)/);
+  pin(WORKER, /`- 고치기 전 실패:` line in the PR body's `## 테스트` with the command and the result \(the failing test names\)/);
   pin(WORKER, /Check the body with `issues.js pr-check --issue N --file <body.md> --kind bug`/);
   pin(WORKER, /`git worktree add --detach <a new folder in your scratchpad> <commit before the fix>`: never revert source in the task worktree, no stash or checkout there, and never commit from the temporary one/);
   pin(WORKER, /Copy only the new test files in, run nothing destructive, push nothing/);
-  pin(WORKER, /remove only that worktree with `git worktree remove <dir>` without `--force`/);
-  pin(WORKER, /the test does not catch the defect: fix the test/);
+  pin(WORKER, /first undo what you copied there \(`git -C <dir> checkout -- <copied files>` for tracked ones, delete the added ones\), then remove only that worktree with `git worktree remove <dir>` without `--force`/);
+  pin(WORKER, /the test misses the defect: fix the test/);
   pin(WORKER, /Never delete the reproduction test as a temporary artifact/);
 });
 
@@ -33,7 +33,7 @@ test('build rule: the orchestrator checks the line', () => {
   pin(BUILD, /look for the `고치기 전 실패:` line in the `## 테스트` of the body/);
   pin(BUILD, /send it back to the worker or check it the same way yourself/);
   pin(BUILD, /it only warns when the PR body of a kind bug task lacks the line, never blocks/);
-  pin(BUILD, /run in a clean temporary worktree as in step 6 \(`git worktree add --detach <dir in your scratchpad> <commit before the fix>`, copy only the new test files in, nothing destructive, no push, no commit, remove it with `git worktree remove <dir>` without `--force`\)/);
+  pin(BUILD, /run in a clean temporary worktree as in step 6 \(`git worktree add --detach <dir in your scratchpad> <commit before the fix>`, copy only the new test files in, nothing destructive, no push, no commit, undo the copied files there first, then remove it with `git worktree remove <dir>` without `--force`\)/);
   pin(BUILD, /runs with `--file` \(plus `--pr` for the label\)/);
   pin(BUILD, /`--kind bug` states the kind offline, and with `--pr` and no `--kind` it reads the issue's `kind:` label through gh/);
 });
