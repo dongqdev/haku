@@ -28,7 +28,7 @@ function main(base) {
   ];
   if (problems.length) {
     for (const p of problems) console.error(`[version] ${p}`);
-    console.error(`[version] fix: run "node scripts/bump-version.js ${base}" and commit the two manifests`);
+    console.error(`[version] fix: run "node scripts/bump-version.js ${base}" and commit the two manifests (in haku's own flow the orchestrator does this right before merge approval)`);
     return 1;
   }
   console.log(`[version] ok: ${baseVersion} -> ${plugin.version}`);
