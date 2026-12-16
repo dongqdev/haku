@@ -13,13 +13,16 @@ const S = {
 const { REV_S2 } = S;
 
 test('reviewer stage 2: new command-running wording must carry the build step 5 safety limits', () => {
-  pin(REV_S2, /NEW rule wording that tells an agent to run a command, push, delete or write remotely/);
-  pin(REV_S2, /same safety limits as build step 5/);
-  pin(REV_S2, /run only inside the worktree; never a destructive command, a remote write, a push or a delete; when in doubt do not run it and ask/);
-  pin(REV_S2, /wording without these limits is a 심각 finding/);
+  pin(REV_S2, /new rule wording that instructs an agent to run a command, push, delete or write remotely/);
+  pin(REV_S2, /not text that only names a command as a criterion or an example/);
+  pin(REV_S2, /same or equivalent limits as build step 5/);
+  pin(REV_S2, /run only inside the worktree or a temporary copy; read the command first; nothing destructive, no remote write, push or delete/);
+  pin(REV_S2, /when in doubt do not run it: ask, or read the code instead/);
+  pin(REV_S2, /explicit user-approval gate \(a choice question\) or a limit to the task's own work branch/);
+  pin(REV_S2, /wording without such limits is a 심각 finding/);
 });
 
 test('mutation: each pinned phrase occurs exactly once in its section, and without it the same pin fails', () => {
   const source = require('fs').readFileSync(__filename, 'utf8');
-  require('node:assert').ok(checkPinMutations(source, S) >= 4);
+  require('node:assert').ok(checkPinMutations(source, S) >= 7);
 });
