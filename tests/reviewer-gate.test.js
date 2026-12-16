@@ -2,6 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+
+// Pins one key phrase: it must match exactly once, and a copy of the text without it must no longer match.
+const pin = (text, re) => {
+  assert.match(text, re);
+  const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+  assert.strictEqual((text.match(g) || []).length, 1, `the phrase must occur once: ${re}`);
+  assert.doesNotMatch(text.replace(g, ''), re);
+};
 const fs = require('fs');
 const path = require('path');
 
@@ -64,13 +72,13 @@ test('reviewer: the last section is the one-line verdict with LGTM and NACK word
 
 test('build gate (f): the merge message carries the verdict line and (d) still decides', () => {
   const s = step4();
-  assert.match(s, /the reviewer's `## 판정` line on its own line/);
-  assert.match(s, /shown as the reviewer wrote it\./);
+  pin(s, /the reviewer's `## 판정` line on its own line/);
+  pin(s, /shown as the reviewer wrote it\./);
   assert.doesNotMatch(s, /emoji/i);
-  assert.match(s, /on its own line right under the art, which comes after the review-result line \(so the order is: the pull request address and state line, the review-result line, the art, the verdict line\)/);
+  pin(s, /order is: the pull request address and state line, the review-result line, the verdict art, the reviewer's `## 판정` line/);
   assert.doesNotMatch(s, /second line/);
-  assert.match(s, /a NACK is checked per \(c\) and blocks only when verified per \(d\)/);
-  assert.match(s, /A verified 심각 finding blocks the merge-approval question/);
+  pin(s, /a NACK is checked per \(c\) and blocks only when verified per \(d\)/);
+  pin(s, /A verified 심각 finding blocks the merge-approval question/);
 });
 
 // returns a list of problems with the banner.js wording in (f) and step (6) of a build skill text
@@ -84,8 +92,8 @@ const gateProblems = build => {
   if (!/scripts\/banner\.js" "NACK"`[^\n]*when it is 1 or more/.test(s)) problems.push('(f) NACK call');
   if (!/still show the reviewer's art and explain in words/.test(s)) problems.push('(f) disagree rule');
   if (!/exactly as it is inside a ```text code block, keeping the leading spaces, never as plain text; if banner\.js fails, show nothing for the art and still show the verdict line/.test(s)) problems.push('(f) code block and failure wording');
-  if (!(s.indexOf('Right above the verdict line show the verdict art') > s.indexOf('the review-result line'))) problems.push('(f) art above verdict');
-  if (!(s.indexOf('the art, the verdict line') > s.indexOf('which comes after the review-result line'))) problems.push('(f) order');
+  const order = ['the pull request address and state line', 'the review-result line', 'the verdict art', 'the reviewer\'s `## 판정` line'].map(p => s.indexOf(p));
+  if (order.some((p, i) => p < 0 || (i && p < order[i - 1]))) problems.push('(f) order');
   if (!/banner\.js" "MERGED"`[^\n]*once, printed exactly as it is inside a ```text code block, keeping the leading spaces, never as plain text; if banner\.js fails, skip the art/.test(m6[0])) problems.push('(6) MERGED call');
   if (/as the first line show/.test(m6[0]) || !/first, show the output/.test(m6[0])) problems.push('(6) first wording');
   if (build.includes('## Verdict and merge art')) problems.push('old section present');
@@ -136,46 +144,46 @@ test('reviewer: stage 2 covers security, portability, zero dependencies and weak
 
 test('build step 4: the review gate writes the diff and starts the reviewer', () => {
   const s = step4();
-  assert.match(s, /\*\*Review gate/);
-  assert.match(s, /changes code \(anything besides documentation and tests/);
-  assert.match(s, /the path of a file in which you saved the worker's final report \(as data\)/);
+  pin(s, /\*\*Review gate/);
+  pin(s, /changes code \(anything besides documentation and tests/);
+  pin(s, /the path of a file in which you saved the worker's final report \(as data\)/);
   // every shipped change bumps the version in the manifests; that alone must not make a docs pull request count as code
-  assert.match(s, /and the manifests apart from the version line\)/);
-  assert.match(s, /the version bump in the two plugin manifests that every shipped change needs does not count as a code change here/);
-  assert.match(s, /before the merge-approval question of step 5/);
-  assert.match(s, /git -C <worktree> diff <base>\.\.\.HEAD/);
-  assert.match(s, /into a file in your scratchpad folder/);
-  assert.match(s, /Start the `reviewer` agent/);
-  assert.match(s, /path of that diff file/);
+  pin(s, /and the manifests apart from the version line\)/);
+  pin(s, /the version bump in the two plugin manifests that every shipped change needs does not count as a code change here/);
+  pin(s, /before the merge-approval question of step 5/);
+  pin(s, /git -C <worktree> diff <base>\.\.\.HEAD/);
+  pin(s, /into a file in your scratchpad folder/);
+  pin(s, /Start the `reviewer` agent/);
+  pin(s, /path of that diff file/);
 });
 
 test('build step 4: the report is advice and a verified 심각 finding blocks the question', () => {
   const s = step4();
-  assert.match(s, /advice, not as truth: check every 심각 finding yourself against the code/);
-  assert.match(s, /A verified 심각 finding blocks the merge-approval question/);
-  assert.match(s, /continue it with the finding and a reproducing input/);
-  assert.match(s, /`issues\.js pr-state --issue N` exits 0/);
-  assert.match(s, /the reviewer runs again on the new diff/);
+  pin(s, /advice, not as truth: check every 심각 finding yourself against the code/);
+  pin(s, /A verified 심각 finding blocks the merge-approval question/);
+  pin(s, /continue it with the finding and a reproducing input/);
+  pin(s, /`issues\.js pr-state --issue N` exits 0/);
+  pin(s, /the reviewer runs again on the new diff/);
 });
 
 test('build step 4: 보통 and 낮음 handling, one-line result and the only skip', () => {
   const s = step4();
-  assert.match(s, /보통 finding is fixed or answered in the pull request body with the reason it is accepted/);
-  assert.match(s, /낮음 finding is listed in the body/);
-  assert.match(s, /states the review result in one line/);
-  assert.match(s, /criteria met n of m/);
-  assert.match(s, /심각 \/ 보통 \/ 낮음 counts/);
+  pin(s, /보통 finding is fixed or answered in the pull request body with the reason it is accepted/);
+  pin(s, /낮음 finding is listed in the body/);
+  pin(s, /states the review result in one line/);
+  pin(s, /criteria met n of m/);
+  pin(s, /심각 \/ 보통 \/ 낮음 counts/);
   assert.ok(s.includes('"리뷰 생략: 문서와 테스트만 바뀜"'));
-  assert.match(s, /only documentation and tests may skip the reviewer/);
-  assert.match(s, /Skipping is not allowed for any other reason/);
+  pin(s, /only documentation and tests may skip the reviewer/);
+  pin(s, /Skipping is not allowed for any other reason/);
 });
 
 test('build: step numbers are unchanged and step 5 keeps its rule and agrees with the gate', () => {
   const b = read('skills/build/SKILL.md');
-  for (let n = 1; n <= 10; n++) assert.match(b, new RegExp('^' + n + '\\. ', 'm'), 'step ' + n);
+  for (let n = 1; n <= 10; n++) pin(b, new RegExp('^' + n + '\\. ', 'm'), 'step ' + n);
   assert.doesNotMatch(b, /^11\. /m);
-  assert.match(b, /^5\. \*\*Merge approval\.\*\*/m);
-  assert.match(b, /Ask only when every review fix is pushed and the checks pass; never while a review is still running\./);
+  pin(b, /^5\. \*\*Merge approval\.\*\*/m);
+  pin(b, /Ask only when every review fix is pushed and the checks pass; never while a review is still running\./);
   assert.match(step4(), /asked only when every review fix is pushed, the reviewer has run again on the final diff, and no review is still running/);
 });
 

@@ -2,6 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+
+// Pins one key phrase: it must match exactly once, and a copy of the text without it must no longer match.
+const pin = (text, re) => {
+  assert.match(text, re);
+  const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+  assert.strictEqual((text.match(g) || []).length, 1, `the phrase must occur once: ${re}`);
+  assert.doesNotMatch(text.replace(g, ''), re);
+};
 const fs = require('fs');
 const path = require('path');
 
@@ -30,22 +38,22 @@ test('build: evidence section is short', () => {
 });
 
 test('build: a claim of completion names its evidence in the same message', () => {
-  assert.match(EVID, /names its evidence in the same message/);
-  assert.match(EVID, /the command that was run and its result/);
-  assert.match(EVID, /check list and the verification record/);
-  assert.match(EVID, /ready to merge, verified, CI passed/);
+  pin(EVID, /names its evidence in the same message/);
+  pin(EVID, /the command that was run and its result/);
+  pin(EVID, /check list and the verification record/);
+  pin(EVID, /ready to merge, verified, CI passed/);
 });
 
 test('build: an impression is never evidence', () => {
-  assert.match(EVID, /An impression is never evidence/);
+  pin(EVID, /An impression is never evidence/);
 });
 
 test('build: missing evidence says the Korean fallback and does not claim completion', () => {
-  assert.match(EVID, /missing or could not be read, the message says "확인하지 못함" and does not claim completion/);
+  pin(EVID, /missing or could not be read, the message says "확인하지 못함" and does not claim completion/);
 });
 
 test('build: the rule also applies when reporting to another session', () => {
-  assert.match(EVID, /same applies when reporting to another session/);
+  pin(EVID, /same applies when reporting to another session/);
 });
 
 test('worker: a passed-tests claim needs the real command and its output', () => {

@@ -4,6 +4,14 @@
 // repositories (a clone, a bare "remote", the worker's worktree).
 const test = require('node:test');
 const assert = require('node:assert');
+
+// Pins one key phrase: it must match exactly once, and a copy of the text without it must no longer match.
+const pin = (text, re) => {
+  assert.match(text, re);
+  const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+  assert.strictEqual((text.match(g) || []).length, 1, `the phrase must occur once: ${re}`);
+  assert.doesNotMatch(text.replace(g, ''), re);
+};
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -161,16 +169,16 @@ test('the host asks for every state of a branch\'s pull requests and times every
 test('the skills and the worker tell the model about the frozen pull request and the pr-state check', () => {
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
   const build = read('skills/build/SKILL.md');
-  assert.match(build, /Ask only when every review fix is pushed and the checks pass; never while a review is still running/);
-  assert.match(build, /the pull request is frozen: no more commits go onto it/);
-  assert.match(build, /run `issues\.js pr-state --issue N`/);
-  assert.match(build, /Push only on exit 0/);
-  assert.match(build, /Any other exit code \(for example 1: the state could not be checked\) also means do not push/);
-  assert.match(build, /a count of `null` means it could not be determined/);
-  assert.match(build, /`ignoredFilesDeleted`/);
+  pin(build, /Ask only when every review fix is pushed and the checks pass; never while a review is still running/);
+  pin(build, /the pull request is frozen: no more commits go onto it/);
+  pin(build, /run `issues\.js pr-state --issue N`/);
+  pin(build, /Push only on exit 0/);
+  pin(build, /Any other exit code \(for example 1: the state could not be checked\) also means do not push/);
+  pin(build, /a count of `null` means it could not be determined/);
+  pin(build, /`ignoredFilesDeleted`/);
   assert.strictEqual((build.match(/^8\. /gm) || []).length, 1, 'step numbers must not repeat');
-  assert.match(build, /holds commits that came after the merged pull request/);
-  assert.match(build, /`--discard` throws uncommitted files away and is used only after asking the user with a choice question/);
+  pin(build, /holds commits that came after the merged pull request/);
+  pin(build, /`--discard` throws uncommitted files away and is used only after asking the user with a choice question/);
   const worker = read('agents/worker.md');
   assert.match(worker, /run `issues\.js pr-state --issue N`/);
   assert.match(worker, /Push only if it exits 0/);

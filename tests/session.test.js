@@ -2,6 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+
+// Pins one key phrase: it must match exactly once, and a copy of the text without it must no longer match.
+const pin = (text, re) => {
+  assert.match(text, re);
+  const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+  assert.strictEqual((text.match(g) || []).length, 1, `the phrase must occur once: ${re}`);
+  assert.doesNotMatch(text.replace(g, ''), re);
+};
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -448,16 +456,16 @@ test('issues.js config prints the effective settings', () => {
 test('the skill, the worker rules and the README describe the two worker modes and the blocked-session case', () => {
   const read = f => fs.readFileSync(path.join(pluginRoot, f), 'utf8').replace(/\r\n/g, '\n');
   const build = read('skills/build/SKILL.md');
-  assert.match(build, /issues\.js worker-mode --issue N`: its `mode` is `subagent` \(the default\) or `session`/);
-  assert.match(build, /issues\.js worker-launch --issue N --orchestrator <your session name>/);
-  assert.match(build, /ListAgents \(it says "This session is <name>"\)/);
-  assert.match(build, /do not poll, and end your turn while you wait/);
-  assert.match(build, /the user never types into a worker session/);
-  assert.match(build, /A silent worker may be blocked, not slow/);
-  assert.match(build, /`sessionState` `blocked` means it is waiting for a permission approval that nobody has given/);
-  assert.match(build, /never keep waiting for a blocked worker/);
-  assert.match(build, /`worker-rm` also stops and removes its session once the worktree is gone/);
-  assert.match(build, /`\.haku-issue\.md` in the worktree \(git ignores it\)/);
+  pin(build, /issues\.js worker-mode --issue N` prints `mode`: `subagent` \(the default\) or `session`/);
+  pin(build, /issues\.js worker-launch --issue N --orchestrator <your session name>/);
+  pin(build, /ListAgents \(it says "This session is <name>"\)/);
+  pin(build, /do not poll, and end your turn while you wait/);
+  pin(build, /the user never types into a worker session/);
+  pin(build, /A silent worker may be blocked, not slow/);
+  pin(build, /`sessionState` `blocked` means it is waiting for a permission approval that nobody has given/);
+  pin(build, /never keep waiting for a blocked worker/);
+  pin(build, /also stops and removes its session once the worktree is gone/);
+  pin(build, /`\.haku-issue\.md` in the worktree \(git ignores it\)/);
   assert.match(read('agents/worker.md'), /## When you run as a session/);
   assert.match(read('agents/worker.md'), /Your full issue text is in `\.haku-issue\.md` in your worktree\. git ignores it; never commit it/);
   assert.match(read('agents/worker.md'), /Never edit `\.haku\/`, `\.claude\/`, workflow files/);

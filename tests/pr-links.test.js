@@ -2,6 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+
+// Pins one key phrase: it must match exactly once, and a copy of the text without it must no longer match.
+const pin = (text, re) => {
+  assert.match(text, re);
+  const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+  assert.strictEqual((text.match(g) || []).length, 1, `the phrase must occur once: ${re}`);
+  assert.doesNotMatch(text.replace(g, ''), re);
+};
 const fs = require('fs');
 const path = require('path');
 const { createGitHubHost } = require('../scripts/lib/github-host');
@@ -18,18 +26,18 @@ const step = (text, start, end) => {
 
 test('build opens the merge approval message with the pull request\'s full address and its state', () => {
   const approval = step(build, '5. **Merge approval.**', '\n6. **After the merge:**');
-  assert.match(approval, /\*\*Start the message that carries the question with the pull request's full address\*\*/);
-  assert.match(approval, /`gh pr view <n> --json url --jq \.url`/);
-  assert.match(approval, /never inside a code block or only as `#<n>`/);
-  assert.match(approval, /neither can be tapped to open the page/);
-  assert.match(approval, /whether the checks passed and whether the merge state is `CLEAN`/);
-  assert.match(approval, /`gh pr view <n> --json mergeStateStatus --jq \.mergeStateStatus`/);
-  assert.match(approval, /so the user can tap once and merge/);
+  pin(approval, /\*\*Start the message that carries the question with the pull request's full address\*\*/);
+  pin(approval, /`gh pr view <n> --json url --jq \.url`/);
+  pin(approval, /never inside a code block or only as `#<n>`/);
+  pin(approval, /neither can be tapped to open the page/);
+  pin(approval, /whether the checks passed and whether the merge state is `CLEAN`/);
+  pin(approval, /`gh pr view <n> --json mergeStateStatus --jq \.mergeStateStatus`/);
+  pin(approval, /so the user can tap once and merge/);
 });
 
 test('the wait for the user\'s merge carries the same address, so the message is not just "please wait"', () => {
   const waiting = step(build, '10. **Waiting on state that sends no notification.**', '\n\n## ');
-  assert.match(waiting, /When the wait is for the user's merge, that message also opens with the pull request's full address, as in step 5/);
+  pin(waiting, /when the wait is for the user's merge, that message also opens with the pull request's full address/);
 });
 
 test('setup gives the setup pull request\'s full address and whether it can be merged now', () => {

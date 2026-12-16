@@ -2,6 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+
+// Pins one key phrase: it must match exactly once, and a copy of the text without it must no longer match.
+const pin = (text, re) => {
+  assert.match(text, re);
+  const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
+  assert.strictEqual((text.match(g) || []).length, 1, `the phrase must occur once: ${re}`);
+  assert.doesNotMatch(text.replace(g, ''), re);
+};
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -119,12 +127,12 @@ test('status shows the number of stories waiting for a retro, nothing for zero, 
 
 test('the build and retro skills and both READMEs carry the retro trigger', () => {
   const build = read('skills/build/SKILL.md');
-  assert.match(build, /has closed the story, start `\/haku:retro` for that story right away, passing the story number and the repository the story lives in/);
-  assert.match(build, /and say so in one sentence/);
-  assert.match(build, /`issues\.js retro-due`[^\n]*"retro 대기"/);
-  assert.match(build, /"cannot run now" only when this session cannot reach the repository where haku's skills would be improved, or the user says not now; then say "retro 대기" and stop, do not guess/);
-  assert.match(build, /Reopening a story after its retro does not make it wait again \(the marker stays\)/);
-  assert.match(build, /a retro the user stops halfway leaves no marker \(the story stays due\)/);
+  pin(build, /start `\/haku:retro` for that story right away, passing the story number and the repository the story lives in/);
+  pin(build, /and say so in one sentence/);
+  pin(build, /`issues\.js retro-due`[^\n]*"retro 대기"/);
+  pin(build, /"cannot run now" only when this session cannot reach the repository.*or the user says not now; then say "retro 대기" and stop, do not guess/);
+  pin(build, /Reopening a story after its retro does not make it wait again \(the marker stays\)/);
+  pin(build, /a retro the user stops halfway leaves no marker \(the story stays due\)/);
   const retro = read('skills/retro/SKILL.md');
   assert.match(retro, /## 4\. Close the loop[\s\S]*issues\.js retro-done --story N --file <summary\.md> \[--repo <owner\/repo>\]/);
   assert.match(retro, /A retro is about ONE story\. `\/haku:retro` takes the story number N/);

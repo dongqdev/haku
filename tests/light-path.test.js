@@ -21,7 +21,7 @@ const RULES = [
   ['skills/build/SKILL.md', 'push only the work branch `task/N-slug` and only after `issues.js pr-state --issue N` exits 0', 'build: pr-state before push'],
   ['skills/build/SKILL.md', 'a glob such as `docs/**` is not light-path', 'build: glob scope is not light'],
   ['skills/build/SKILL.md', 'go back to the normal path', 'build: falls back when scope or kind changes'],
-  ['skills/build/SKILL.md', 'you take the worker\'s place', 'build: orchestrator takes the worker place'],
+  ['skills/build/SKILL.md', 'take the worker\'s place', 'build: orchestrator takes the worker place'],
   ['skills/plan/SKILL.md', 'a glob such as `docs/**` makes it a normal story', 'plan: concrete paths only'],
 ];
 
