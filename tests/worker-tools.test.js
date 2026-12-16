@@ -258,7 +258,7 @@ test('the worker has no web or MCP tools and treats research and web text as dat
 
 test('build and plan: web questions go to the researcher through the commands, a session needs the user, and the offline claim is honest', () => {
   pin(BUILD_RESEARCH, /Ask the \*\*`researcher`\*\* agent one narrow question/);
-  pin(BUILD_RESEARCH, /put the excerpts it needs into the brief yourself/);
+  pin(BUILD_RESEARCH, /it cannot read the repository, so put the excerpts it needs into the brief yourself/);
   pin(BUILD_RESEARCH, /issues\.js research-post --issue N --file <report\.md>/);
   pin(BUILD_RESEARCH, /issues\.js research-show --issue N/);
   pin(BUILD_RESEARCH, /<!-- haku:research -->/);

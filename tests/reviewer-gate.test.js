@@ -37,7 +37,7 @@ test('reviewer: tools are exactly Read, Grep and Glob', () => {
 test('reviewer: frontmatter names it, uses opus and says it is read-only', () => {
   pin(REV_HEAD, /^name: reviewer$/m);
   pin(REV_HEAD, /^model: opus$/m);
-  pin(REV_HEAD, /^description: Read-only reviewer/m);
+  pin(REV_HEAD, /^description: Read-only reviewer of one task's pull request\./m);
   pin(REV_HEAD, /Started only by the build orchestrator/);
 });
 
@@ -96,7 +96,7 @@ const gateProblems = build => {
   if (!/scripts\/banner\.js" "LGTM"`[^\n]*when the reviewer's 심각 count is 0/.test(s)) problems.push('(f) LGTM call');
   if (!/scripts\/banner\.js" "NACK"`[^\n]*when it is 1 or more/.test(s)) problems.push('(f) NACK call');
   if (!/still show the reviewer's art and explain in words/.test(s)) problems.push('(f) disagree rule');
-  if (!/inside a ```text code block, keeping the leading spaces, never as plain text/.test(s) || !/if banner\.js fails, show nothing for the art and still show the verdict line/.test(s)) problems.push('(f) code block and failure wording');
+  if (!/printed exactly as it is inside a ```text code block, keeping the leading spaces, never as plain text/.test(s) || !/if banner\.js fails, show nothing for the art and still show the verdict line/.test(s)) problems.push('(f) code block and failure wording');
   const order = ['the pull request address and state line', 'the review-result line', 'the verdict art', 'the reviewer\'s `## 판정` line'].map(p => s.indexOf(p));
   if (order.some((p, i) => p < 0 || (i && p < order[i - 1]))) problems.push('(f) order');
   if (!/banner\.js" "MERGED"`[^\n]*once, printed exactly as it is inside a ```text code block, keeping the leading spaces, never as plain text/.test(m6[0]) || !/if banner\.js fails, skip the art/.test(m6[0])) problems.push('(6) MERGED call');

@@ -140,7 +140,7 @@ test('the build and retro skills and both READMEs carry the retro trigger', () =
   pin(RETRO_CLOSE, /issues\.js retro-done --story N --file <summary\.md> \[--repo <owner\/repo>\]/);
   pin(RETRO_GATHER, /A retro is about ONE story\. `\/haku:retro` takes the story number N/);
   pin(RETRO_GATHER, /Gather reads the closed children \(tasks and milestones\) of that story/);
-  pin(RETRO_GATHER, /a last option "none: a general retro without a marker" \(then step 4 does not run `retro-done`\)/);
+  pin(RETRO_GATHER, /which closed story from `issues\.js retro-due` it is for, with a last option "none: a general retro without a marker" \(then step 4 does not run `retro-done`\)/);
   pin(RETRO_CLOSE, /`--repo` must name the repository the story lives in whenever it is not the current checkout's repository/);
   pin(RETRO_CLOSE, /issues\.js retro-done --story N --skip --reason "<the user's reason>" --user-approved/);
   pin(RETRO_CLOSE, /A story closed as not planned never waits for a retro/);
