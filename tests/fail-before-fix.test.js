@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-const { createSandbox, sec, pin, checkPinMutations } = require('./scenario-helpers');
+const { createSandbox, GH_SKIP, sec, pin, checkPinMutations } = require('./scenario-helpers');
 const { failBeforeFixWarnings } = require('../scripts/lib/pr-body');
 
 // A defect fix must show that its new tests fail on the code before the fix (FAIL_TO_PASS); the reproduction
@@ -59,7 +59,9 @@ test('failBeforeFixWarnings: missing, empty, in a code block or outside 테스�
   assert.deepStrictEqual(failBeforeFixWarnings(bodyWith(LINE)), []);
 });
 
-test('real CLI: --kind bug warns offline (no gh call); no flag means no gh call and no warning; --pr reads the label', () => {
+// The fake gh is an sh wrapper that Windows cannot start (see GH_SKIP in scenario-helpers.js), so a test that needs gh
+// to answer is skipped there, as the scenario-*.test.js files do; the offline --kind test below runs everywhere.
+const withSandbox = fn => {
   const sb = createSandbox();
   try {
     const issue = kind => ({ title: 't', body: 'b', state: 'OPEN', labels: ['haku', 'type:task', ...(kind ? [`kind:${kind}`] : [])] });
@@ -69,38 +71,43 @@ test('real CLI: --kind bug warns offline (no gh call); no flag means no gh call 
       fs.writeFileSync(file, body.replace('#7', `#${n}`));
       return sb.cli('pr-check', '--issue', String(n), '--file', file, ...more);
     };
-    const before = sb.ghCalls().length;
-
-    const without = check(7, bodyWith(''), '--kind', 'bug');
-    assert.strictEqual(without.status, 0, without.output);
-    assert.match(without.stdout, /경고: .*고치기 전 실패:/);
-    const withLine = check(7, bodyWith(LINE), '--kind', 'bug');
-    assert.strictEqual(withLine.status, 0, withLine.output);
-    assert.doesNotMatch(withLine.stdout, /경고/);
-    const dev = check(8, bodyWith(''), '--kind', 'dev');
-    assert.doesNotMatch(dev.stdout, /경고/);
-    const bare = check(7, bodyWith(''));
-    assert.strictEqual(bare.status, 0, bare.output);
-    assert.doesNotMatch(bare.stdout, /경고/);
-    assert.strictEqual(sb.ghCalls().length, before, '--file must not call gh');
-
-    const bad = check(7, bodyWith(''), '--kind', 'bogus');
-    assert.strictEqual(bad.status, 1);
-    assert.match(bad.stderr, /--kind must be one of/);
-
-    // with --pr and no --kind the label is read through gh (the fake gh has no PR 5, so the link check fails, the warning still shows)
-    sb.setGh({ prs: [{ number: 5, state: 'OPEN', closingIssuesReferences: [{ number: 7, repository: { nameWithOwner: 'octo/demo' } }] }] });
-    const viaPr = check(7, bodyWith(''), '--pr', '5');
-    assert.match(viaPr.stdout, /경고: kind:bug 작업인데 .*고치기 전 실패:/);
-    assert.ok(sb.ghCalls().length > before);
-    const viaPrDev = check(8, bodyWith(''), '--pr', '5');
-    assert.doesNotMatch(viaPrDev.stdout, /경고: .*고치기 전/);
-
-    // a failed lookup (no such issue) is a skip warning, not a failure and not the missing-line warning
-    const lost = check(99, bodyWith(''), '--pr', '5');
-    assert.match(lost.stdout, /경고: 이슈 #99의 kind를 읽지 못해 "고치기 전 실패:" 점검을 건너뜁니다/);
-    assert.doesNotMatch(lost.stdout, /kind:bug 작업인데/);
+    fn(sb, check);
   } finally {
     sb.cleanup();
   }
-});
+};
+
+test('real CLI: --kind bug warns offline (no gh call); no flag means no gh call and no warning', () => withSandbox((sb, check) => {
+  const before = sb.ghCalls().length;
+  const without = check(7, bodyWith(''), '--kind', 'bug');
+  assert.strictEqual(without.status, 0, without.output);
+  assert.match(without.stdout, /경고: .*고치기 전 실패:/, without.output);
+  const withLine = check(7, bodyWith(LINE), '--kind', 'bug');
+  assert.strictEqual(withLine.status, 0, withLine.output);
+  assert.doesNotMatch(withLine.stdout, /경고/, withLine.output);
+  const dev = check(8, bodyWith(''), '--kind', 'dev');
+  assert.doesNotMatch(dev.stdout, /경고/, dev.output);
+  const bare = check(7, bodyWith(''));
+  assert.strictEqual(bare.status, 0, bare.output);
+  assert.doesNotMatch(bare.stdout, /경고/, bare.output);
+  assert.strictEqual(sb.ghCalls().length, before, '--file must not call gh');
+
+  const bad = check(7, bodyWith(''), '--kind', 'bogus');
+  assert.strictEqual(bad.status, 1, bad.output);
+  assert.match(bad.stderr, /--kind must be one of/, bad.output);
+}));
+
+test('real CLI: with --pr and no --kind the label is read through gh', { skip: GH_SKIP }, () => withSandbox((sb, check) => {
+  sb.setGh({ prs: [{ number: 5, state: 'OPEN', closes: [7] }] });
+  const before = sb.ghCalls().length;
+  const viaPr = check(7, bodyWith(''), '--pr', '5');
+  assert.match(viaPr.stdout, /경고: kind:bug 작업인데 .*고치기 전 실패:/, viaPr.output);
+  assert.ok(sb.ghCalls().length > before, 'the label is read through gh');
+  const viaPrDev = check(8, bodyWith(''), '--pr', '5');
+  assert.doesNotMatch(viaPrDev.stdout, /경고: .*고치기 전/, viaPrDev.output);
+
+  // a failed lookup (no such issue) is a skip warning, not a failure and not the missing-line warning
+  const lost = check(99, bodyWith(''), '--pr', '5');
+  assert.match(lost.stdout, /경고: 이슈 #99의 kind를 읽지 못해 "고치기 전 실패:" 점검을 건너뜁니다/, lost.output);
+  assert.doesNotMatch(lost.stdout, /kind:bug 작업인데/, lost.output);
+}));
