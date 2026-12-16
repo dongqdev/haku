@@ -15,6 +15,7 @@ const CLI = path.join(__dirname, '..', 'scripts', 'issues.js');
 
 // The fake gh is a node script behind a small sh wrapper. Node cannot start a .cmd wrapper without a shell, so the
 // scenarios that need gh are skipped on Windows; the reason is passed to node:test and shows in its output.
+// tests/gh-skip-guard.test.js fails any test that feeds or reads the fake gh without { skip: GH_SKIP }.
 const GH_SKIP = process.platform === 'win32'
   ? 'skipped on Windows: the fake gh is an sh wrapper around a node script (a .cmd file cannot be started without a shell)'
   : false;
