@@ -214,3 +214,10 @@ test('build step 5: the story\'s Merge-Mode line decides, the repository mergeMo
     /exits 3 when the host's protection does not allow that mode; exit 3, any other exit code or a failed run means ask the user/
   ]);
 });
+
+test('build judgment rules: a delegation never answers a gate, and branch-protection is not a fix-the-item gate', () => {
+  guarded('skills/build/SKILL.md', between('\n**Judgment rules**', '\n## '), [
+    /a delegation never widens the scope silently and never answers a merge approval, `--discard`, a `--user-approved` flag .*`retro-done --skip` or a T3 verdict/,
+    /`branch-protection` is different: exit 3 or any failure means ask the user/
+  ]);
+});
