@@ -42,8 +42,22 @@ const setVersion = (file, name, version) => {
   fs.writeFileSync(file, next);
 };
 
+// Real top-level folder of the repository that holds `dir`, or null when `dir` is not inside one.
+const topLevel = dir => {
+  const r = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, encoding: 'utf8' });
+  if (r.status !== 0) return null;
+  return fs.realpathSync.native(r.stdout.trim());
+};
+
+const samePath = (a, b) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+
 function main(base = 'origin/main') {
   const root = path.join(__dirname, '..');
+  // The git calls below use the cwd while the files written are this script's own: refuse a mismatch.
+  const own = topLevel(__dirname);
+  const here = topLevel(process.cwd());
+  if (!here) throw new Error(`refused: the current folder (${process.cwd()}) is not inside a git repository; run it inside ${own}`);
+  if (!own || !samePath(own, here)) throw new Error(`refused: the current folder is in the repository ${here}, but this script belongs to ${own}; run it inside ${own}`);
   const pluginFile = path.join(root, '.claude-plugin/plugin.json');
   const marketFile = path.join(root, '.claude-plugin/marketplace.json');
   const plugin = JSON.parse(fs.readFileSync(pluginFile, 'utf8'));

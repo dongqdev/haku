@@ -223,3 +223,33 @@ test('a bump that committed changes already require does not list uncommitted fi
   write(repo, 'skills/new/SKILL.md', 'new');
   assert.strictEqual(bump(repo), '[version] 0.2.0 (base) -> 0.2.1');
 });
+
+// Run the script of `repo` with another working folder; both manifests must stay as they were.
+function bumpFrom(repo, cwd) {
+  return spawnSync(process.execPath, [path.join(repo, 'scripts', 'bump-version.js'), 'main'], { cwd, encoding: 'utf8' });
+}
+
+test('refuses to run with a cwd in another repository: nothing changes, both paths are named', () => {
+  const repo = branchRepo();
+  write(repo, 'skills/build/SKILL.md', 'changed');
+  const other = branchRepo();
+  write(other, 'skills/build/SKILL.md', 'changed');
+  const r = bumpFrom(repo, other);
+  assert.notStrictEqual(r.status, 0);
+  assert.strictEqual(r.stdout, '');
+  assert.ok(r.stderr.includes(fs.realpathSync.native(repo)), r.stderr);
+  assert.ok(r.stderr.includes(fs.realpathSync.native(other)), r.stderr);
+  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0']);
+  assert.deepStrictEqual(versions(other), ['0.2.0', '0.2.0']);
+});
+
+test('refuses to run with a cwd outside any repository: nothing changes', () => {
+  const repo = branchRepo();
+  write(repo, 'skills/build/SKILL.md', 'changed');
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'eh-bump-out-'));
+  const r = bumpFrom(repo, outside);
+  assert.notStrictEqual(r.status, 0);
+  assert.strictEqual(r.stdout, '');
+  assert.match(r.stderr, /not inside a git repository/);
+  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0']);
+});
