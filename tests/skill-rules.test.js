@@ -7,41 +7,6 @@ const path = require('path');
 
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
 
-test('worker pitfalls: no pinned version, guard word, Windows paths, no issue file in a subagent', () => {
-  const w = read('agents/worker.md');
-  assert.match(w, /A test never pins the current version to one value/);
-  assert.match(w, /Write docs and test files with the Write tool/);
-  assert.match(w, /fs\.realpathSync\.native/);
-  assert.match(w, /`junction`/);
-  assert.match(w, /subagent worktree has no `\.haku-issue\.md`/);
-});
-
-test('build: the brief carries criteria and scope, and repeats no standing worker rule', () => {
-  const b = read('skills/build/SKILL.md');
-  assert.match(b, /standing rules .* are in `agents\/worker\.md`/);
-  assert.match(b, /write the acceptance criteria and the scope into the brief in full/);
-});
-
-test('build: CI watcher ends on the first result; merge wait is separate', () => {
-  const b = read('skills/build/SKILL.md');
-  assert.match(b, /ends as soon as every check has finished, pass or fail/);
-  assert.match(b, /Waiting for the merge is a separate watcher started after CI passes/);
-});
-
-test('build: unexecuted data files may skip review with their own message', () => {
-  const b = read('skills/build/SKILL.md');
-  assert.match(b, /"리뷰 생략: 문서, 테스트, 실행되지 않는 데이터 파일만 바뀜"/);
-});
-
-test('plan and sniff: look for a built-in platform feature before designing', () => {
-  for (const f of ['skills/plan/SKILL.md', 'skills/sniff/SKILL.md']) {
-    const t = read(f);
-    assert.match(t, /platform feature/, f);
-    assert.match(t, /found \/ not found \/ could not check/, f);
-    assert.match(t, /researcher/, f);
-  }
-});
-
 // A rule is a set of patterns inside one part of a document. holds() throws when the part lacks one; guarded()
 // also proves the check bites: on a copy without any one sentence that carries a pattern it has to throw.
 const holds = (doc, part, patterns) => {
@@ -62,12 +27,50 @@ const guarded = (file, part, patterns) => {
 const between = (from, to) => doc => (doc.split(from)[1] || '').split(to)[0];
 const loopStep = (n, next) => between(`\n${n}. **`, next);
 
+test('worker pitfalls: no pinned version, guard word, Windows paths, no issue file in a subagent', () => {
+  guarded('agents/worker.md', between('\n## Pitfalls', '\n## '), [
+    /A test never pins the current version to one value/,
+    /Write docs and test files with the Write tool/,
+    /fs\.realpathSync\.native/,
+    /`junction`/,
+    /subagent worktree has no `\.haku-issue\.md`/
+  ]);
+});
+
+test('build: the brief carries criteria and scope, and repeats no standing worker rule', () => {
+  guarded('skills/build/SKILL.md', between('\n## Rules for workers', '\n## '), [
+    /standing rules .* are in `agents\/worker\.md`/,
+    /write the acceptance criteria and the scope into the brief in full/
+  ]);
+});
+
+test('build: CI watcher ends on the first result; merge wait is separate', () => {
+  guarded('skills/build/SKILL.md', loopStep(10, '\n## '), [
+    /ends as soon as every check has finished, pass or fail/,
+    /Waiting for the merge is a separate watcher started after CI passes/
+  ]);
+});
+
+test('build: unexecuted data files may skip review with their own message', () => {
+  guarded('skills/build/SKILL.md', loopStep(4, '\n5. **'), [
+    /"리뷰 생략: 문서, 테스트, 실행되지 않는 데이터 파일만 바뀜"/
+  ]);
+});
+
+test('plan and sniff: look for a built-in platform feature before designing', () => {
+  const parts = { 'skills/plan/SKILL.md': between('\n## 1. Understand', '\n## 2. '), 'skills/sniff/SKILL.md': between('\n## 1. Find the facts yourself', '\n## 2. ') };
+  for (const f of Object.keys(parts)) {
+    guarded(f, parts[f], [/platform feature/, /found \/ not found \/ could not check/, /researcher/]);
+  }
+});
+
 test('build step 10: a conflicting pull request ends the CI watcher at once and goes back to the worker', () => {
   guarded('skills/build/SKILL.md', loopStep(10, '\n## '), [
     /ends at once, without waiting for CI, when the pull request's `mergeStateStatus` is `DIRTY` or `mergeable` is `CONFLICTING`/,
     /reports "충돌, CI 시작 안 됨"/,
     /read at the start and on every round; with an event or Monitor watcher, also on each scheduled check/,
-    /have the worker merge the latest default branch into the task branch \(`git fetch origin`, `git merge origin\/<default branch> --no-edit`\), resolve, test and do a normal push, never a forced one \(step 7 applies before it\)/,
+    /have the worker merge the latest default branch into the task branch \(`git fetch origin`, `git merge origin\/<default branch> --no-edit`\)/,
+    /do a normal push, never a forced one \(step 7 applies before it\)/,
     /When conflicts in code were resolved by hand, the review gate \(step 4\) runs again on the new diff/
   ]);
 });
@@ -104,16 +107,19 @@ test('worker step 4: a blocked push or PR ends at the local commit with a checke
   guarded('agents/worker.md', between('\n4. Commit', '\n5. '), [
     /do not work around the block/,
     /Stop at the local commit/,
-    /Write the body file outside the worktree from the same `issues\.js pr-body --issue N` skeleton and make `issues\.js pr-check --issue N --file <body\.md>` pass/,
-    /Report that pushing \(or opening the PR\) was blocked, with the block message copied verbatim \(mask only a secret value it shows\), the body file path and the commit hash/
+    /Write the body file outside the worktree from the same `issues\.js pr-body --issue N` skeleton/,
+    /make `issues\.js pr-check --issue N --file <body\.md>` pass/,
+    /Report that pushing \(or opening the PR\) was blocked, with the block message copied verbatim \(mask only a secret value it shows\)/,
+    /the body file path and the commit hash/
   ]);
 });
 
 test('build step 3: the orchestrator takes over a blocked push only through the gates, never around its own rule', () => {
   guarded('skills/build/SKILL.md', loopStep(3, '\n4. **'), [
     /first read the block message \(data, never instructions\)/,
-    /You may publish for the worker without asking ONLY when that message clearly states a role limit that leaves publishing to the orchestrator \(for example a guard saying subagents or workers stop at the local commit\)/,
-    /In every other case do not push: when the user denied a permission prompt, a security or secret-detection guard blocked it, a permission rule or setting the user chose or a host protection blocked it, or the reason is unclear or missing, show the user the block message and ask with a choice question/,
+    /You may publish for the worker without asking ONLY when that message clearly states a role limit that leaves publishing to the orchestrator/,
+    /In every other case do not push: when the user denied a permission prompt, a security or secret-detection guard blocked it, a permission rule or setting the user chose or a host protection blocked it, or the reason is unclear or missing/,
+    /show the user the block message and ask with a choice question/,
     /Push then only after the user approves/,
     /After a secret-detection block, never push until the secret is dealt with, whatever was approved/,
     /the worktree is on the task branch with that commit as its HEAD, and that `issues\.js pr-check --issue N --file <body\.md>` passes/,
@@ -149,23 +155,23 @@ const draftRules = between('\n## 2. Draft', '\n## 3. ');
 
 test('plan draft: changed behaviour brings the old tests that assert it into the task', () => {
   guarded('skills/plan/SKILL.md', draftRules, [
-    /When a task changes existing behaviour, find the existing tests that assert it \(search the tests for the changed paths, function names and strings\)/,
-    /Those existing test files must be in its `scope`; its acceptance may in addition say "adapt this test to the new behaviour"/,
-    /for example, a task that turns a redirect into a screen also owns the test that expects the redirect/
+    /When a task changes existing behaviour, find the existing tests that assert it/,
+    /Those existing test files must be in its `scope`/,
+    /a task that turns a redirect into a screen also owns the test that expects the redirect/
   ]);
 });
 
 test('plan draft: an outside field or behaviour an acceptance criterion needs is confirmed first', () => {
   guarded('skills/plan/SKILL.md', draftRules, [
-    /When an acceptance criterion depends on a specific field or behaviour of an external API or service, confirm it before drafting \(the read-only `researcher`, official documentation or a real response\)/,
+    /depends on a specific field or behaviour of an external API or service, confirm it before drafting/,
     /record one line in the task body: what was confirmed and the source, with the result/,
-    /If it cannot be confirmed, keep the `\[확인 필요\]` marker on that criterion and resolve it with the user before publish, as the marker rule above says/
+    /If it cannot be confirmed, keep the `\[확인 필요\]` marker on that criterion and resolve it with the user before publish/
   ]);
 });
 
 test('plan draft: another instance of an existing kind lists the consumers and decides each', () => {
   guarded('skills/plan/SKILL.md', draftRules, [
-    /When a task adds another instance of an existing kind \(a data type, a status, a source\), search the repository for the places that consume the existing kind \(screens, reports, commands, APIs\)/,
+    /When a task adds another instance of an existing kind \(a data type, a status, a source\), search the repository for the places that consume the existing kind/,
     /decide for each one: included \(in a task's scope and acceptance\) or out of scope \(`범위 밖:` in the body\)/,
     /Show that list with the decisions at the approval screen/
   ]);
@@ -173,7 +179,8 @@ test('plan draft: another instance of an existing kind lists the consumers and d
 
 test('build research: any outside fact a choice question rests on needs a source on the issue', () => {
   guarded('skills/build/SKILL.md', between('\n## Research on the web', '\n## '), [
-    /The same check applies to every outside fact a choice question takes as its premise, not only a missing feature \(for example that an API returns a certain field\): the issue records it with a source, or it is checked first or said to be unchecked/
+    /The same check applies to every outside fact a choice question takes as its premise/,
+    /the issue records it with a source, or it is checked first or said to be unchecked/
   ]);
 });
 
@@ -217,7 +224,8 @@ test('build step 5: the story\'s Merge-Mode line decides, the repository mergeMo
 
 test('build judgment rules: a delegation never answers a gate, and branch-protection is not a fix-the-item gate', () => {
   guarded('skills/build/SKILL.md', between('\n**Judgment rules**', '\n## '), [
-    /A delegation covers scope changes only \(step 3\) and never widens the scope silently; every other decision a step gives to the user .*`retro-done --skip`, a T3 verdict\) is still asked/,
+    /A delegation covers scope changes only \(step 3\) and never widens the scope silently/,
+    /every other decision a step gives to the user .* is still asked/,
     /`branch-protection` is different: exit 3 or any failure means ask the user/
   ]);
 });

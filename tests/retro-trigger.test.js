@@ -3,9 +3,18 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-// Key phrases of the build skill pinned by this file: pin() checks one phrase on the text a test reads. The last test
-// of the file reads this file's own pin() calls, so it does not depend on the order the tests run in.
-const pin = (text, re, message) => assert.match(text, re, message);
+// Key phrases of the build skill, the retro skill and the READMEs: pin(SECTION, /phrase/) checks one phrase inside the
+// section of the file where the rule lives. The last test of the file reads this file's own pin() calls and proves each
+// fails on a copy of the file without its phrase.
+const { sec, pin, checkPinMutations } = require('./scenario-helpers');
+const S = {
+  BUILD_STEP9: sec('skills/build/SKILL.md', /^9\. /, /^10\. /),
+  RETRO_GATHER: sec('skills/retro/SKILL.md', /^## 1\. Gather/),
+  RETRO_CLOSE: sec('skills/retro/SKILL.md', /^## 4\. Close the loop/),
+  README_KO: sec('README.md', /^## 사용법/),
+  README_EN: sec('README.en.md', /^## Usage/)
+};
+const { BUILD_STEP9, RETRO_GATHER, RETRO_CLOSE, README_KO, README_EN } = S;
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -122,23 +131,21 @@ test('status shows the number of stories waiting for a retro, nothing for zero, 
 });
 
 test('the build and retro skills and both READMEs carry the retro trigger', () => {
-  const build = read('skills/build/SKILL.md');
-  pin(build, /start `\/haku:retro` for that story right away, passing the story number and the repository the story lives in/);
-  pin(build, /and say so in one sentence/);
-  pin(build, /`issues\.js retro-due`[^\n]*"retro 대기"/);
-  pin(build, /"cannot run now" only when this session cannot reach the repository.*or the user says not now; then say "retro 대기" and stop, do not guess/);
-  pin(build, /Reopening a story after its retro does not make it wait again \(the marker stays\)/);
-  pin(build, /a retro the user stops halfway leaves no marker \(the story stays due\)/);
-  const retro = read('skills/retro/SKILL.md');
-  assert.match(retro, /## 4\. Close the loop[\s\S]*issues\.js retro-done --story N --file <summary\.md> \[--repo <owner\/repo>\]/);
-  assert.match(retro, /A retro is about ONE story\. `\/haku:retro` takes the story number N/);
-  assert.match(retro, /Gather reads the closed children \(tasks and milestones\) of that story/);
-  assert.match(retro, /which closed story from `issues\.js retro-due` it is for, with a last option "none: a general retro without a marker" \(then step 4 does not run `retro-done`\)/);
-  assert.match(retro, /`--repo` must name the repository the story lives in whenever it is not the current checkout's repository/);
-  assert.match(retro, /issues\.js retro-done --story N --skip --reason "<the user's reason>" --user-approved/);
-  assert.match(retro, /A story closed as not planned never waits for a retro/);
-  assert.match(read('README.md'), /스토리가 끝나면 그 스토리의 retro가 바로 시작되고[^\n]*`issues\.js retro-due`/);
-  assert.match(read('README.en.md'), /A story's retro is started when the story ends, and `issues\.js retro-due` lists the finished stories still waiting/);
+  pin(BUILD_STEP9, /start `\/haku:retro` for that story right away, passing the story number and the repository the story lives in/);
+  pin(BUILD_STEP9, /and say so in one sentence/);
+  pin(BUILD_STEP9, /`issues\.js retro-due`[^\n]*"retro 대기"/);
+  pin(BUILD_STEP9, /"cannot run now" only when this session cannot reach the repository.*or the user says not now; then say "retro 대기" and stop, do not guess/);
+  pin(BUILD_STEP9, /Reopening a story after its retro does not make it wait again \(the marker stays\)/);
+  pin(BUILD_STEP9, /a retro the user stops halfway leaves no marker \(the story stays due\)/);
+  pin(RETRO_CLOSE, /issues\.js retro-done --story N --file <summary\.md> \[--repo <owner\/repo>\]/);
+  pin(RETRO_GATHER, /A retro is about ONE story\. `\/haku:retro` takes the story number N/);
+  pin(RETRO_GATHER, /Gather reads the closed children \(tasks and milestones\) of that story/);
+  pin(RETRO_GATHER, /which closed story from `issues\.js retro-due` it is for, with a last option "none: a general retro without a marker" \(then step 4 does not run `retro-done`\)/);
+  pin(RETRO_CLOSE, /`--repo` must name the repository the story lives in whenever it is not the current checkout's repository/);
+  pin(RETRO_CLOSE, /issues\.js retro-done --story N --skip --reason "<the user's reason>" --user-approved/);
+  pin(RETRO_CLOSE, /A story closed as not planned never waits for a retro/);
+  pin(README_KO, /스토리가 끝나면 그 스토리의 retro가 바로 시작되고[^\n]*`issues\.js retro-due`/);
+  pin(README_EN, /A story's retro is started when the story ends, and `issues\.js retro-due` lists the finished stories still waiting/);
 });
 
 test('retroDue: a story whose comments cannot be read is unreadable, not due and not hidden; the others are still listed', () => {
@@ -282,16 +289,7 @@ test('a skipped retro comment says it was skipped, never that it was finished', 
   assert.ok(body.endsWith('retro를 하지 않기로 했습니다: 범위가 작아서'));
 });
 
-test('mutation: each pinned phrase occurs exactly once in the real build skill, and without it the pin fails', () => {
-  const fs = require('fs');
-  const real = fs.readFileSync(require('path').join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+test('mutation: each pinned phrase occurs exactly once in its section of the real file, and without it the same pin fails', () => {
   const source = fs.readFileSync(__filename, 'utf8');
-  const pins = [...source.matchAll(/^\s*pin\(\w+, (\/(?:\\.|[^\/\\\n])+\/[a-z]*)\)/gm)].map(m => new Function('return ' + m[1])());
-  assert.ok(pins.length > 0 && pins.length === (source.match(/^\s*pin\(\w+, \//gm) || []).length, 'every pin() call must carry a regex literal');
-  for (const re of pins) {
-    assert.match(real, re);
-    const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
-    assert.strictEqual((real.match(g) || []).length, 1, `the phrase must occur once in the file: ${re}`);
-    assert.doesNotMatch(real.replace(g, ''), re);
-  }
+  assert.ok(checkPinMutations(source, S) >= 10);
 });
