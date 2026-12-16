@@ -93,7 +93,7 @@ test('mutation: removing any rule phrase is detected', () => {
     const f = SECTIONS[name][0];
     const real = sectionIn(files, name);
     assert.strictEqual(real.split(phrase).length - 1, 1, 'the phrase must occur once in its section: ' + why);
-    const copy = { ...files, [f]: files[f].replace(real, real.split(phrase).join('')) };
+    const copy = { ...files, [f]: files[f].replace(real, () => real.split(phrase).join('')) };
     assert.ok(missing(copy).includes(why), 'not detected: ' + why);
   }
 });

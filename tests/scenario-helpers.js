@@ -199,6 +199,9 @@ function startWorker(sb, issue, title = 'scenario work') {
 const DOC_ROOT = path.join(__dirname, '..');
 const readDoc = f => fs.readFileSync(path.join(DOC_ROOT, f), 'utf8').replace(/\r\n/g, '\n');
 
+// an end pattern for a section that runs to the end of the file
+const TO_END = /(?!)/;
+
 function cutSection(text, start, end) {
   const lines = text.split('\n');
   const from = lines.findIndex(l => start.test(l));
@@ -210,7 +213,10 @@ function cutSection(text, start, end) {
     if (!level) throw new Error(`a section without an end pattern must start at a heading: ${start}`);
     stop = new RegExp(`^#{1,${level.length}} `);
   }
-  for (let i = from + 1; i < lines.length; i++) if (stop.test(lines[i])) { to = i; break; }
+  let found = false;
+  for (let i = from + 1; i < lines.length; i++) if (stop.test(lines[i])) { to = i; found = true; break; }
+  // an end pattern that matches nothing means the document changed shape: fail instead of running to the end of the file
+  if (end && !found && end !== TO_END) throw new Error(`section end ${end} not found after ${start}`);
   return lines.slice(from, to).join('\n');
 }
 
@@ -231,7 +237,7 @@ const mutatedSection = (section, re) => {
   const whole = readDoc(section.file);
   const real = cutSection(whole, section.start, section.end);
   const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
-  return { real, count: (real.match(g) || []).length, mutated: cutSection(whole.replace(real, real.replace(g, '')), section.start, section.end) };
+  return { real, count: (real.match(g) || []).length, mutated: cutSection(whole.replace(real, () => real.replace(g, () => '')), section.start, section.end) };
 };
 
 // Reads the pin(NAME, /regex/) calls of a test file and, for each, checks that the phrase occurs exactly once in its
@@ -240,6 +246,9 @@ const mutatedSection = (section, re) => {
 function checkPinMutations(source, sections) {
   const calls = [...source.matchAll(/^\s*pin\((\w+), (\/(?:\\.|[^\/\\\n])+\/[a-z]*)[,)]/gm)];
   assert.ok(calls.length > 0 && calls.length === (source.match(/^\s*pin\(\w+, \//gm) || []).length, 'every pin() call must carry a regex literal');
+  // every pin( call in the code must have been parsed, so a call written in another shape cannot escape the mutation check
+  const mentioned = (source.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n').match(/\bpin\(/g) || []).length;
+  assert.strictEqual(calls.length, mentioned, `a pin( call in this file was not parsed: ${mentioned} found, ${calls.length} parsed`);
   for (const [, name, literal] of calls) {
     const section = sections[name];
     assert.ok(section, `unknown section ${name}`);
@@ -253,4 +262,4 @@ function checkPinMutations(source, sections) {
   return calls.length;
 }
 
-module.exports = { createSandbox, startWorker, taskIssue, GH_SKIP, CLI, readDoc, cutSection, sec, pin, mutatedSection, checkPinMutations };
+module.exports = { createSandbox, startWorker, taskIssue, GH_SKIP, CLI, TO_END, readDoc, cutSection, sec, pin, mutatedSection, checkPinMutations };

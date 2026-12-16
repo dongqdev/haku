@@ -131,21 +131,21 @@ test('status shows the number of stories waiting for a retro, nothing for zero, 
 });
 
 test('the build and retro skills and both READMEs carry the retro trigger', () => {
-  pin(BUILD_STEP9, /start `\/haku:retro` for that story right away, passing the story number/);
+  pin(BUILD_STEP9, /start `\/haku:retro` for that story right away, passing the story number and the repository the story lives in/);
   pin(BUILD_STEP9, /and say so in one sentence/);
   pin(BUILD_STEP9, /`issues\.js retro-due`[^\n]*"retro 대기"/);
-  pin(BUILD_STEP9, /or the user says not now; then say "retro 대기" and stop, do not guess/);
+  pin(BUILD_STEP9, /"cannot run now" only when this session cannot reach the repository.*or the user says not now; then say "retro 대기" and stop, do not guess/);
   pin(BUILD_STEP9, /Reopening a story after its retro does not make it wait again \(the marker stays\)/);
   pin(BUILD_STEP9, /a retro the user stops halfway leaves no marker \(the story stays due\)/);
   pin(RETRO_CLOSE, /issues\.js retro-done --story N --file <summary\.md> \[--repo <owner\/repo>\]/);
   pin(RETRO_GATHER, /A retro is about ONE story\. `\/haku:retro` takes the story number N/);
   pin(RETRO_GATHER, /Gather reads the closed children \(tasks and milestones\) of that story/);
   pin(RETRO_GATHER, /a last option "none: a general retro without a marker" \(then step 4 does not run `retro-done`\)/);
-  pin(RETRO_CLOSE, /`--repo` must name the repository the story lives in/);
+  pin(RETRO_CLOSE, /`--repo` must name the repository the story lives in whenever it is not the current checkout's repository/);
   pin(RETRO_CLOSE, /issues\.js retro-done --story N --skip --reason "<the user's reason>" --user-approved/);
   pin(RETRO_CLOSE, /A story closed as not planned never waits for a retro/);
   pin(README_KO, /스토리가 끝나면 그 스토리의 retro가 바로 시작되고[^\n]*`issues\.js retro-due`/);
-  pin(README_EN, /`issues\.js retro-due` lists the finished stories still waiting/);
+  pin(README_EN, /A story's retro is started when the story ends, and `issues\.js retro-due` lists the finished stories still waiting/);
 });
 
 test('retroDue: a story whose comments cannot be read is unreadable, not due and not hidden; the others are still listed', () => {
