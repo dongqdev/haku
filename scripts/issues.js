@@ -13,7 +13,7 @@ const { recordVerification, lazyHost } = require('./lib/evidence');
 const { doneCheck } = require('./lib/done-gate');
 const { startWorker, removeWorker, listWorkers, waivePostMergeVerification, waiverComment, waiverEvidence, checkWaiverReason } = require('./lib/worker');
 const { prState } = require('./lib/pr-state');
-const { slugify, stripPrefix, SUMMARY_MARKER, baseLabelDefinitions, issueType } = require('./lib/model');
+const { branchName, SUMMARY_MARKER, baseLabelDefinitions, issueType } = require('./lib/model');
 const { planLabelChange, ensureBaseLabels } = require('./lib/labels');
 const { effectiveWorkerMode, launchGate } = require('./lib/worker-mode');
 const { postResearch, trustedResearch } = require('./lib/research');
@@ -533,7 +533,7 @@ function main(argv) {
     }
     case 'branch':
       needIssue(opts);
-      console.log(`task/${opts.issue}-${slugify(stripPrefix(opts.title))}`);
+      console.log(branchName(opts.issue, opts.title));
       return 0;
     default:
       throw new Error(`unknown command: ${command}`);

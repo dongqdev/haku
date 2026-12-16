@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { slugify, stripPrefix, issueType, labelNames, dependsOn, stripNonClaims, BASE_LABEL } = require('./model');
+const { branchName, issueType, labelNames, dependsOn, stripNonClaims, BASE_LABEL } = require('./model');
 const { harnessSection } = require('./worker-mode');
 const { scopeOf } = require('./weaken');
 const { closureDetail, mergeTimes } = require('./reconcile');
@@ -237,7 +237,7 @@ function startWorker({ cwd, issue, title, base, home, host, maxWorkers = DEFAULT
       + 'and `issues.js reconcile` (dry-run: merged work whose issue is still open)');
   }
   const repoName = path.basename(git(cwd, ['rev-parse', '--show-toplevel'])).slice(0, 12);
-  const branch = `task/${issue}-${slugify(stripPrefix(title))}`;
+  const branch = branchName(issue, title);
   const dir = path.join(workerRoot(home), `${repoName}-${issue}`);
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   git(cwd, ['worktree', 'add', '-b', branch, dir, base]);
