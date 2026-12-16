@@ -16,9 +16,9 @@ const S = {
 const { WORKER, BUILD } = S;
 
 test('worker rule: samples in pairs and a failing broken copy', () => {
-  pin(WORKER, /keep violation samples \(cases it must catch\) and valid samples \(cases it must not catch\) as pairs inside the test/);
-  pin(WORKER, /show it fails on a temporary copy in which the real repository's watched target is deliberately broken \(copy as in the source-mutation rule under Pitfalls\)/);
-  pin(WORKER, /write a `- 어긴 사본에서 실패:` line in the PR body's `## 테스트` with what you broke, the command and the failing test names/);
+  pin(WORKER, /keeps violation samples \(cases it must catch\) and valid samples \(cases it must not\) as pairs in the test/);
+  pin(WORKER, /must fail on a temporary copy where the real repository's watched target is deliberately broken \(as in the source-mutation rule under Pitfalls\)/);
+  pin(WORKER, /write a `- 어긴 사본에서 실패:` line in `## 테스트` with what you broke, the command and the failing test names/);
 });
 
 test('build rule: a skipped review still checks the line', () => {
