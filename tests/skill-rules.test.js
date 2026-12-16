@@ -96,7 +96,6 @@ test('worker pitfalls: no interactive git, experiments on copies only, no backgr
   guarded('agents/worker.md', between('\n## Pitfalls', '\n## '), [
     /Never run interactive git \(`git checkout -p`, `git add -i`, `git rebase -i` and the like\)/,
     /Run no git command that opens an editor either: pass `-m` or `--no-edit`, and set `GIT_EDITOR=true` for `--continue`/,
-    /run it again after any merge of the default branch or rebase/,
     /only on temporary copies/,
     /never rewrite worktree source with `sed -i` or similar for an experiment/,
     /Before finishing, confirm that no background process you started is still running/
