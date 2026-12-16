@@ -20,11 +20,12 @@ const { WORKER, BUILD } = S;
 test('worker rule: fail before the fix', () => {
   pin(WORKER, /for a defect fix \(a task of kind bug, or the fix of a review finding\)/);
   pin(WORKER, /temporary worktree where the test files are the new ones but the target source is reverted to the commit before the fix/);
-  pin(WORKER, /`- 고치기 전 실패:` line in the PR body's `## 테스트` with the command and the result \(the failing test names\)/);
-  pin(WORKER, /Check the body with `issues.js pr-check --issue N --file <body.md> --kind bug`/);
-  pin(WORKER, /`git worktree add --detach <a new folder in your scratchpad> <commit before the fix>`: never revert source in the task worktree, no stash or checkout there, and never commit from the temporary one/);
+  pin(WORKER, /`- 고치기 전 실패:` line in the PR body's `## 테스트` with the command and the failing test names/);
+  pin(WORKER, /check the body with `--kind bug` added to `pr-check`/);
+  pin(WORKER, /reverted to the commit before the fix; they must fail/);
+  pin(WORKER, /Use `git worktree add --detach <new scratchpad folder> <commit before the fix>`: never revert source in the task worktree, no stash or checkout there, never commit from the temporary one/);
   pin(WORKER, /Copy only the new test files in, run nothing destructive, push nothing/);
-  pin(WORKER, /first undo what you copied there \(`git -C <dir> checkout -- <copied files>` for tracked ones, delete the added ones\), then remove only that worktree with `git worktree remove <dir>` without `--force`/);
+  pin(WORKER, /undo what you copied \(`git -C <dir> checkout -- <files>`, delete added ones\), then `git worktree remove <dir>` without `--force`/);
   pin(WORKER, /the test misses the defect: fix the test/);
   pin(WORKER, /Never delete the reproduction test as a temporary artifact/);
 });
