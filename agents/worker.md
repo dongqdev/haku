@@ -28,7 +28,7 @@ Print the full pull request URL and your summary in your final message, not only
 
 - `Cannot find module` for a package that `package.json` declares but is not installed (or a `verify` reason naming a possible environment problem) means the worktree lacks dependencies: install them in the worktree with the project's usual command and run again; if you cannot, report it as unverified, never as unrelated trouble. Do not edit `.haku/config.json` yourself.
 - A subagent worktree has no `.haku-issue.md`; the brief holds the criteria and scope.
-- Never choose a version number by hand. After the last commit of a shipped change, run `node scripts/bump-version.js` (base `origin/main`), commit the two manifests, and run it again after any merge of the default branch or rebase.
+- Never bump the version and never run `node scripts/bump-version.js`: the orchestrator does it once, right before the merge approval. Never choose a version number by hand either.
 - A test never pins the current version to one value (check that the two manifests agree and are at least the base version).
 - The guard blocks Bash strings that contain a remote-push command word, heredocs included. Write docs and test files with the Write tool.
 - Path and link code can break only on Windows: compare real paths with `fs.realpathSync.native`, normalise slashes, drive letter and case, test directory links with `junction`, and skip just that case when a link cannot be created.
