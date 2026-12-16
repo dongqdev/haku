@@ -260,6 +260,83 @@ function renderBody(entry, numbers, children = []) {
   return lines.join('\n');
 }
 
+// Two tasks whose scopes overlap and that no dependsOn path orders run in parallel and conflict at merge (measured:
+// two tasks both listing README.md). A warning, never an error. Overlap is an approximation that errs on the side
+// of warning: the same concrete path, a concrete folder that contains the other path, or a glob whose literal
+// folder prefix (the text before the first wildcard, cut at the last "/") is a prefix of the other's. "**" and "*"
+// match anything below their prefix, so "src/*.js" and "src/*.css" count as overlapping, and a glob without a
+// folder ("*.md") overlaps every other glob. A glob against a concrete path: the glob matches it, or the glob lies under it (the path is then a folder), or it looks like a folder and the glob reaches below a shared prefix (see below).
+// In a plugin repository (default branch root has .claude-plugin/) the shared default
+// entries do not count, as for the default scope rule; elsewhere README.md counts.
+const LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|Gemfile\.lock|poetry\.lock|composer\.lock|go\.sum|Pipfile\.lock)$/;
+const tidyEntry = g => String(g).trim().replace(/\\/g, '/').replace(/^[`'"]+|[`'"]+$/g, '').replace(/^\.?\//, '');
+const isShared = e => e === 'README.md' || e === 'README.en.md' || e === '.claude-plugin' || e.startsWith('.claude-plugin/');
+const hasWild = e => /[*?{]/.test(e);
+const globPrefix = e => { const lit = e.slice(0, e.search(/[*?{]/)); return lit.slice(0, lit.lastIndexOf('/') + 1); };
+const folderOf = e => e.replace(/\/+$/, '');
+
+function entriesOverlap(a, b) {
+  const wa = hasWild(a);
+  const wb = hasWild(b);
+  if (!wa && !wb) {
+    const x = folderOf(a);
+    const y = folderOf(b);
+    return x === y || y.startsWith(`${x}/`) || x.startsWith(`${y}/`);
+  }
+  if (wa && wb) {
+    const x = globPrefix(a);
+    const y = globPrefix(b);
+    return x.startsWith(y) || y.startsWith(x);
+  }
+  const [g, raw] = wa ? [a, b] : [b, a];
+  const c = folderOf(raw);
+  const match = matcher(g, { anywhere: false })(c);
+  // A concrete entry is a folder only when it ends with "/" or its last segment has no "." (a file such as
+  // README.md or src/a.css overlaps a glob only when the glob matches it). A glob reaches below its literal prefix
+  // only when a "/" follows its first wildcard ("src/**", "src/*/index.js", "src/{lib,util}/a.js"; not "src/*.js"),
+  // so lean toward warning when the folder and that prefix lie on one path.
+  const folder = /\/$/.test(raw) || !c.split('/').pop().includes('.');
+  const gp = globPrefix(g);
+  if (match || gp.startsWith(`${c}/`)) return true; // a glob under the entry proves it is a folder (".github", "docs/v1.2")
+  const deep = g.slice(g.search(/[*?{]/)).includes('/');
+  return folder && deep && `${c}/`.startsWith(gp);
+}
+
+function overlapWarnings(draft, files = null) {
+  const warnings = [];
+  // An unreadable tree (files null) counts the shared entries as overlap: a non-plugin repository without a
+  // default branch must still be warned about README.md, and extra noise in a plugin repository is acceptable.
+  const plugin = Array.isArray(files) && files.some(f => f.startsWith('.claude-plugin/'));
+  const tasks = [];
+  for (const m of (draft && draft.milestones) || []) {
+    for (const t of m.tasks || []) {
+      const scope = (Array.isArray(t.scope) ? t.scope : []).filter(g => typeof g === 'string').map(tidyEntry).filter(e => e && !(plugin && isShared(e)));
+      tasks.push({ id: t.id, scope, deps: Array.isArray(t.dependsOn) ? t.dependsOn : [] });
+    }
+  }
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  const reaches = (from, to, seen = new Set()) => {
+    for (const d of (byId.get(from) || { deps: [] }).deps) {
+      if (d === to) return true;
+      if (!seen.has(d)) { seen.add(d); if (reaches(d, to, seen)) return true; }
+    }
+    return false;
+  };
+  for (let i = 0; i < tasks.length; i += 1) {
+    for (let j = i + 1; j < tasks.length; j += 1) {
+      const a = tasks[i];
+      const b = tasks[j];
+      if (reaches(a.id, b.id) || reaches(b.id, a.id)) continue;
+      const hits = [];
+      for (const x of a.scope) for (const y of b.scope) if (entriesOverlap(x, y)) hits.push(x === y ? x : `${x} / ${y}`);
+      if (!hits.length) continue;
+      const lock = hits.some(h => h.split(' / ').some(p => LOCKFILE.test(p)));
+      warnings.push(`tasks ${a.id} and ${b.id}: scopes overlap (${[...new Set(hits)].join(', ')}) and no dependsOn orders them, so they run in parallel and may conflict at merge${lock ? '; a lockfile is a frequently conflicting file' : ''}; order them with dependsOn or split the scopes`);
+    }
+  }
+  return warnings;
+}
+
 // state.numbers persists draftId -> issue number so an interrupted publish resumes
 // without creating duplicates.
 function publish(host, draft, { apply = false, state = { numbers: {} }, orchestrator = null, titlePrefix = true, files = null, isIgnored = null } = {}) {
@@ -271,7 +348,7 @@ function publish(host, draft, { apply = false, state = { numbers: {} }, orchestr
 
   const entries = flatten(draft);
   const warnings = [...defaultScopeWarnings(draft, files), ...missingPathWarnings(draft, files), ...ignored.warnings,
-    ...negativeClaimWarnings(draft)];
+    ...negativeClaimWarnings(draft), ...overlapWarnings(draft, files)];
   const numbers = new Map(Object.entries(state.numbers));
   const plan = entries.map(e => ({
     key: e.key,
@@ -313,4 +390,4 @@ function publish(host, draft, { apply = false, state = { numbers: {} }, orchestr
   return { ok: true, dryRun: false, plan, errors: [], warnings, numbers: Object.fromEntries(numbers) };
 }
 
-module.exports = { UNRESOLVED_MARKERS, findMarker, validateDraft, defaultScopeWarnings, missingPathWarnings, ignoredPathFindings, flatten, renderBody, publish };
+module.exports = { UNRESOLVED_MARKERS, findMarker, validateDraft, defaultScopeWarnings, overlapWarnings, missingPathWarnings, ignoredPathFindings, flatten, renderBody, publish };
