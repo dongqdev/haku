@@ -57,6 +57,13 @@ test('folder vs glob with a wildcard before the last segment; a file is not a fo
   assert.strictEqual(count([[['src/a.js']], [['src/**/*.js']]]), 1);
 });
 
+test('a dotted or dot-led folder is still a folder when a glob lies under it', () => {
+  assert.strictEqual(count([[['.github']], [['.github/workflows/**']]]), 1);
+  assert.strictEqual(count([[['docs/v1.2']], [['docs/v1.2/*.md']]]), 1);
+  assert.strictEqual(count([[['.claude-plugin']], [['.claude-plugin/**']]], plain), 1);
+  assert.strictEqual(count([[['README.md']], [['**/*.test.js']]]), 0);
+});
+
 test('dependsOn orders a pair, directly or transitively, in either direction', () => {
   assert.strictEqual(count([[['a.js']], [['a.js'], ['t0']]]), 0);
   assert.strictEqual(count([[['a.js'], ['t1']], [['b.js']]]), 0);

@@ -265,7 +265,7 @@ function renderBody(entry, numbers, children = []) {
 // of warning: the same concrete path, a concrete folder that contains the other path, or a glob whose literal
 // folder prefix (the text before the first wildcard, cut at the last "/") is a prefix of the other's. "**" and "*"
 // match anything below their prefix, so "src/*.js" and "src/*.css" count as overlapping, and a glob without a
-// folder ("*.md") overlaps every other glob. A glob against a concrete path is matched exactly.
+// folder ("*.md") overlaps every other glob. A glob against a concrete path: the glob matches it, or the glob lies under it (the path is then a folder), or it looks like a folder and the glob reaches below a shared prefix (see below).
 // In a plugin repository (default branch root has .claude-plugin/) the shared default
 // entries do not count, as for the default scope rule; elsewhere README.md counts.
 const LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|Gemfile\.lock|poetry\.lock|composer\.lock|go\.sum|Pipfile\.lock)$/;
@@ -296,10 +296,10 @@ function entriesOverlap(a, b) {
   // only when a "/" follows its first wildcard ("src/**", "src/*/index.js", "src/{lib,util}/a.js"; not "src/*.js"),
   // so lean toward warning when the folder and that prefix lie on one path.
   const folder = /\/$/.test(raw) || !c.split('/').pop().includes('.');
-  if (!folder) return match;
   const gp = globPrefix(g);
+  if (match || gp.startsWith(`${c}/`)) return true; // a glob under the entry proves it is a folder (".github", "docs/v1.2")
   const deep = g.slice(g.search(/[*?{]/)).includes('/');
-  return match || gp.startsWith(`${c}/`) || (deep && `${c}/`.startsWith(gp));
+  return folder && deep && `${c}/`.startsWith(gp);
 }
 
 function overlapWarnings(draft, files = null) {
