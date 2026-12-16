@@ -25,9 +25,11 @@ test('reviewer stage 2: the named code must make the same decision, else it is a
   pin(REV_S2, /check that the function and file:line named in the PR body make the same decision as the deleted sentence/);
   pin(REV_S2, /a command that merely exists or exits 0 is not evidence/);
   pin(REV_S2, /treat it as a deletion that changes meaning and judge its severity by what is lost/);
+  pin(REV_S2, /losing a safety, approval or merge rule this way is always 심각/);
+  pin(REV_S2, /a PR body that claims "the code enforces it" without naming a function and file:line counts the same as wrong evidence/);
 });
 
 test('mutation: each pinned phrase occurs exactly once in its section, and without it the same pin fails', () => {
   const source = require('fs').readFileSync(__filename, 'utf8');
-  require('node:assert').ok(checkPinMutations(source, S) >= 7);
+  require('node:assert').ok(checkPinMutations(source, S) >= 9);
 });
