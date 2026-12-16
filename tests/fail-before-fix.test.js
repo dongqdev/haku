@@ -20,7 +20,7 @@ const { WORKER, BUILD } = S;
 test('worker rule: fail before the fix', () => {
   pin(WORKER, /for a defect fix \(a task of kind bug, or the fix of a review finding\)/);
   pin(WORKER, /temporary worktree where the test files are the new ones but the target source is reverted to the commit before the fix/);
-  pin(WORKER, /`- 고치기 전 실패:` line \(a list line or a bare line, in this form\) in the PR body's `## 테스트` with the command and the result \(the names of the failing tests\)/);
+  pin(WORKER, /`- 고치기 전 실패:` line in the PR body's `## 테스트` with the command and the result \(the names of the failing tests\)/);
   pin(WORKER, /Check the body with `issues.js pr-check --issue N --file <body.md> --kind bug`/);
   pin(WORKER, /`git worktree add --detach <a new folder in your scratchpad> <commit before the fix>`: never revert source in the task worktree, no stash or checkout there, and never commit from the temporary one/);
   pin(WORKER, /Copy only the new test files in, run nothing destructive, push nothing/);
