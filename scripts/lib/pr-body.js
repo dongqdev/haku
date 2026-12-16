@@ -167,4 +167,21 @@ function checkClosingLink(host, pr, issue, { sleep = defaultSleep, waitMs = 5000
   return { ok: problems.length === 0, problems, linked: linked.issues.map(name) };
 }
 
-module.exports = { SECTIONS, skeleton, checkBody, checkClosingLink };
+// A defect fix must show that its tests fail on the code before the fix (FAIL_TO_PASS). The PR body of a kind bug
+// task carries a "- 고치기 전 실패: <command and failing test names>" line in "## 테스트". Only a warning, never a block:
+// whether a fix is a defect fix is the worker's and the orchestrator's call; the label is just the hint the code has.
+function failBeforeFixWarnings(body) {
+  const content = sectionBody(withoutComments(body), '테스트') || '';
+  let open = null;
+  const found = content.replace(/\u200b/g, '').split(/\r?\n/).some(line => {
+    if (open === null) {
+      open = fenceOpen(line);
+      return !open && /^\s*(?:[-*]\s+)?고치기 전 실패\s*:\s*\S/.test(line);
+    }
+    if (fenceCloses(open, line)) open = null;
+    return false;
+  });
+  return found ? [] : ['kind:bug 작업인데 "## 테스트"에 "- 고치기 전 실패:" 줄이 없습니다 (고치기 전 코드에서 새 시험이 실패한 명령과 실패한 시험 이름을 적으세요. 결함 수정이 아니면 무시해도 됩니다)'];
+}
+
+module.exports = { SECTIONS, skeleton, checkBody, checkClosingLink, failBeforeFixWarnings };
