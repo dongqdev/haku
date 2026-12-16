@@ -217,7 +217,7 @@ test('build step 5: the story\'s Merge-Mode line decides, the repository mergeMo
 
 test('build judgment rules: a delegation never answers a gate, and branch-protection is not a fix-the-item gate', () => {
   guarded('skills/build/SKILL.md', between('\n**Judgment rules**', '\n## '), [
-    /a delegation never widens the scope silently and never answers a merge approval, `--discard`, a `--user-approved` flag .*`retro-done --skip` or a T3 verdict/,
+    /A delegation covers scope changes only \(step 3\) and never widens the scope silently; every other decision a step gives to the user .*`retro-done --skip`, a T3 verdict\) is still asked/,
     /`branch-protection` is different: exit 3 or any failure means ask the user/
   ]);
 });

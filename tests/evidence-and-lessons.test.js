@@ -3,10 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-// Key phrases of the build skill pinned by this file. pin() checks one phrase on the text a test reads and records it;
-// the last test of the file removes each recorded phrase from the real file and runs the same check again.
-const PINS = [];
-const pin = (text, re) => { assert.match(text, re); PINS.push(re); };
+// Key phrases of the build skill pinned by this file: pin() checks one phrase on the text a test reads. The last test
+// of the file reads this file's own pin() calls, so it does not depend on the order the tests run in.
+const pin = (text, re, message) => assert.match(text, re, message);
 const fs = require('fs');
 const path = require('path');
 
@@ -101,14 +100,16 @@ test('retro: failing items go to a dropped list shown with the proposals', () =>
   assert.match(LESSON, /Show the dropped list to the user together with the proposals/);
 });
 
-test('mutation: the real build skill without any one pinned phrase fails the same check', () => {
-  const real = require('fs').readFileSync(require('path').join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
-  const missing = text => PINS.filter(re => !re.test(text));
-  assert.ok(PINS.length > 0);
-  assert.deepStrictEqual(missing(real), []);
-  for (const re of PINS) {
+test('mutation: each pinned phrase occurs exactly once in the real build skill, and without it the pin fails', () => {
+  const fs = require('fs');
+  const real = fs.readFileSync(require('path').join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  const source = fs.readFileSync(__filename, 'utf8');
+  const pins = [...source.matchAll(/^\s*pin\(\w+, (\/(?:\\.|[^\/\\\n])+\/[a-z]*)\)/gm)].map(m => new Function('return ' + m[1])());
+  assert.ok(pins.length > 0 && pins.length === (source.match(/^\s*pin\(\w+, \//gm) || []).length, 'every pin() call must carry a regex literal');
+  for (const re of pins) {
+    assert.match(real, re);
     const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
     assert.strictEqual((real.match(g) || []).length, 1, `the phrase must occur once in the file: ${re}`);
-    assert.ok(missing(real.replace(g, '')).includes(re), `not detected: ${re}`);
+    assert.doesNotMatch(real.replace(g, ''), re);
   }
 });
