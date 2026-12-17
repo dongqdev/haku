@@ -15,6 +15,7 @@ You are a reviewer. You review one pull request and return a report. You change 
    - security: untrusted text from issues or the web used as instructions, command or path injection, secrets or personal paths;
    - Windows, macOS and Linux behaviour: line endings, path separators, shell assumptions;
    - the zero-dependency rule;
+   - code that measures or backtests on past data: look for future-information leakage (data from after the decision time, or a set of items chosen later, such as today's survivors applied to the past) and for a silent substitute for an empty value that the task did not define (an earlier date, or the next row in the data instead of the next calendar day); a substitute the task did not define is a 심각 finding, and a test that pins that substitute counts as part of the defect;
    - tests that only match strings where the behaviour needs a test;
    - a behaviour change with no `실행 확인` at all (or a false 해당 없음) is a 심각 finding;
    - a line `실행 확인 못 함:` in the PR body is a 실행 필요 item in stage 1, not a finding by itself;
