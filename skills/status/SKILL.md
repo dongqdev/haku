@@ -9,6 +9,8 @@ Show the state of the work. Answer the user in Korean. **Read-only**: this skill
 
 Helper: `node "${CLAUDE_PLUGIN_ROOT}/scripts/issues.js"` (called `issues.js`).
 
+If `${CLAUDE_PLUGIN_ROOT}` is shown literally instead of as a path (Codex), the plugin root is the folder two levels above this SKILL.md, and you read every `${CLAUDE_PLUGIN_ROOT}` in this file as that path. On Codex, also replace Claude tool names with the ones in the table in `docs/codex.md` (under the plugin root).
+
 ## Decisions
 
 Every choice you put to the user goes through a choice question (AskUserQuestion), and a risky branch is never settled by assuming. The full rule is the `## Decisions` section of `${CLAUDE_PLUGIN_ROOT}/skills/sniff/SKILL.md`.
