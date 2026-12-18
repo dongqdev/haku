@@ -1,6 +1,19 @@
 {
   "name": "haku",
-  "version": "0.16.78",
+  "version": "0.16.79",
   "description": "HAKU - Harness Assistant Keeping Users in the loop. Git-issue driven story planning, orchestrator/worker development and verified merge-to-close (GitHub first, GitLab next).",
-  "skills": "./skills/"
+  "skills": "./skills/",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "apply_patch|Write|Edit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/codex-readonly.js\""
+          }
+        ]
+      }
+    ]
+  }
 }

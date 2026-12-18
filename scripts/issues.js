@@ -27,6 +27,7 @@ const { renderChanges } = require('./lib/weaken');
 const { prConfigChanges } = require('./lib/pr-config');
 const { scopeAdd, parseFiles, checkReason, headTree } = require('./lib/scope-add');
 const { checkProtection, renderProtection } = require('./lib/protection');
+const { codexAgents } = require('./lib/codex-agents');
 const { addCorrection, listCorrections, clearCorrections } = require('./lib/corrections');
 const { listRepoNames, repoExists, checkNames, readUserConfig, planProject, createProject } = require('./lib/newproject');
 
@@ -118,6 +119,8 @@ worker-mode   Prints the mode a worker for this task runs in (subagent or sessio
               repository's workerMode. A line that cannot be used (unknown value, session without a reason) is an error.
 corrections   Keeps short correction sentences (at most 300 characters) in one local file outside any repository, for the retro.
               A sentence with a secret or a personal path is not saved. Entries older than 30 days are dropped. Nothing is captured automatically.
+codex-agents  Makes Codex role files .codex/agents/haku-{worker,reviewer,researcher}.toml from agents/*.md in --cwd <repo>.
+              Dry-run by default; --apply writes them. A file edited by hand is left alone with a warning.
 project-new   Dry-run by default; --apply creates the folder, the first commit and the remote repository.
 `;
 
@@ -489,6 +492,12 @@ function main(argv) {
       }
       if (!opts.json) for (const w of warnings) console.log(`  경고: ${w}`);
       return result.ok ? 0 : 1;
+    }
+    case 'codex-agents': {
+      const result = codexAgents({ cwd: path.resolve(opts.cwd || process.cwd()), apply: Boolean(opts.apply) });
+      out(result);
+      for (const w of result.warnings) console.error(`[haku] warning: ${w}`);
+      return 0;
     }
     case 'project-names': {
       if (!opts.names) throw new Error('--names <a,b,c> is required');
