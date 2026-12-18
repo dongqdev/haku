@@ -23,7 +23,8 @@ function write(repo, file, content) {
 
 const manifests = version => ({
   plugin: JSON.stringify({ name: 'p', version }),
-  market: JSON.stringify({ plugins: [{ name: 'p', version }] })
+  market: JSON.stringify({ plugins: [{ name: 'p', version }] }),
+  codex: JSON.stringify({ name: 'p', version, skills: './skills/' })
 });
 
 // A repo whose main has the checker, both manifests at 0.2.0 and one skill; the caller edits a branch.
@@ -34,6 +35,7 @@ function prRepo(edit) {
   const m = manifests('0.2.0');
   write(repo, '.claude-plugin/plugin.json', m.plugin);
   write(repo, '.claude-plugin/marketplace.json', m.market);
+  write(repo, '.codex-plugin/plugin.json', m.codex);
   write(repo, 'skills/build/SKILL.md', 'build');
   write(repo, 'README.md', 'readme');
   git(repo, 'add', '-A');
@@ -49,6 +51,7 @@ const setVersion = (repo, v) => {
   const m = manifests(v);
   write(repo, '.claude-plugin/plugin.json', m.plugin);
   write(repo, '.claude-plugin/marketplace.json', m.market);
+  write(repo, '.codex-plugin/plugin.json', m.codex);
 };
 
 test('a README-only change needs no bump', () => {
@@ -91,4 +94,15 @@ test('differing manifest versions fail', () => {
   });
   assert.strictEqual(r.status, 1);
   assert.match(r.stderr, /mismatch/);
+});
+
+test('a Codex manifest that lags behind fails', () => {
+  const r = prRepo(repo => {
+    write(repo, 'skills/build/SKILL.md', 'changed');
+    const m = manifests('0.2.1');
+    write(repo, '.claude-plugin/plugin.json', m.plugin);
+    write(repo, '.claude-plugin/marketplace.json', m.market);
+  });
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /mismatch.*\.codex-plugin\/plugin\.json 0\.2\.0/);
 });

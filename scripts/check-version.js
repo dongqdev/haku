@@ -20,15 +20,17 @@ function main(base) {
   const plugin = read('.claude-plugin/plugin.json');
   const marketplace = read('.claude-plugin/marketplace.json');
 
+  const codex = read('.codex-plugin/plugin.json');
+
   const baseVersion = JSON.parse(git('show', `${base}:.claude-plugin/plugin.json`)).version;
   const changedFiles = git('diff', '--name-only', '--no-renames', `${base}...HEAD`).split('\n').filter(Boolean);
   const problems = [
-    ...manifestProblems(plugin, marketplace),
+    ...manifestProblems(plugin, marketplace, codex),
     ...bumpProblems({ changedFiles, baseVersion, version: plugin.version })
   ];
   if (problems.length) {
     for (const p of problems) console.error(`[version] ${p}`);
-    console.error(`[version] fix: run "node scripts/bump-version.js ${base}" and commit the two manifests (in haku's own flow the orchestrator does this right before merge approval)`);
+    console.error(`[version] fix: run "node scripts/bump-version.js ${base}" and commit the three manifests (in haku's own flow the orchestrator does this right before merge approval)`);
     return 1;
   }
   console.log(`[version] ok: ${baseVersion} -> ${plugin.version}`);
