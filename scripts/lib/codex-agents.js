@@ -27,6 +27,13 @@ function tomlString(s) {
   return `${out}"`;
 }
 
+// Appended to each role's instructions: the agents/*.md files name Claude Code tools that Codex does not have.
+const CODEX_NOTE = {
+  worker: 'On Codex, Claude tool names map as in docs/codex.md of the haku plugin (read files with shell read commands, edit files with apply_patch). Give your report to the orchestrator as your final answer.',
+  reviewer: "On Codex there are no Read/Grep/Glob tools: read files only with read-only shell commands (cat, head, tail, sed -n 'N,Mp', grep, rg, ls, find, wc, git diff/log/show/status/blame/ls-files/grep). A hook blocks every other command and every file edit; if a command is blocked, use a simpler read command.",
+  researcher: 'On Codex use the web search tool only; do not read or change files.'
+};
+
 function splitAgent(text) {
   const t = text.replace(/\r\n/g, '\n');
   const m = t.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
@@ -39,14 +46,17 @@ function splitAgent(text) {
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 
 function render(name, agentText) {
-  const { description, body } = splitAgent(agentText);
+  const split = splitAgent(agentText);
+  const description = split.description;
+  const body = `${split.body.replace(/\n+$/, '')}\n\n## Codex\n\n${CODEX_NOTE[name]}\n`;
   const content = `name = ${tomlString(`haku-${name}`)}\ndescription = ${tomlString(description)}\ndeveloper_instructions = ${tomlString(body)}\n`;
   return `${MARKER}${sha(content)}\n${content}`;
 }
 
 // 'new' | 'unchanged' | 'update' (an unedited haku file with older content) | 'modified' (edited by hand or not ours)
-function stateOf(existing, wanted) {
-  if (existing === null) return 'new';
+function stateOf(existingRaw, wanted) {
+  if (existingRaw === null) return 'new';
+  const existing = existingRaw.replace(/\r\n/g, '\n'); // a Windows checkout may have turned LF into CRLF
   if (existing === wanted) return 'unchanged';
   const nl = existing.indexOf('\n');
   const first = nl < 0 ? existing : existing.slice(0, nl);
@@ -61,7 +71,8 @@ function plan(repoDir, agentsDir) {
     const text = render(name, fs.readFileSync(path.join(agentsDir, `${name}.md`), 'utf8'));
     let existing = null;
     try { existing = fs.readFileSync(abs, 'utf8'); } catch (err) { if (err.code !== 'ENOENT') throw err; }
-    const { description, body } = splitAgent(fs.readFileSync(path.join(agentsDir, `${name}.md`), 'utf8'));
+    const { description } = splitAgent(fs.readFileSync(path.join(agentsDir, `${name}.md`), 'utf8'));
+    const body = text.slice(text.indexOf('developer_instructions'));
     return { file: rel, abs, text, state: stateOf(existing, text), name: `haku-${name}`, description, instructionsChars: body.length };
   });
 }

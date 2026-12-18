@@ -49,9 +49,11 @@ test('plugin.json registers the hook as PreToolUse and no hooks/hooks.json exist
 const bash = (role, command) => call({ tool_name: 'Bash', tool_input: { command }, subagent: { agent_type: role } });
 
 test('reviewer Bash: read commands pass, everything else is denied with the allow-list in the reason', () => {
-  for (const c of ['cat a.js', 'git diff main...HEAD', 'grep -n x f | head', 'grep -n "a|b" f 2>&1', 'ls -la && git status', 'find . -name "*.js"', 'sed -n 1,5p f', 'head f 2>/dev/null']) pass(bash('haku-reviewer', c));
+  for (const c of ['cat a.js', 'git diff main...HEAD', 'grep -n x f | head', 'grep -n "a|b" f 2>&1', 'ls -la && git status', 'find . -name "*.js"', 'sed -n 1,5p f', "sed -n -E '1,$p' f", 'head f 2>/dev/null', "sed -n '1,80p' f", "rg -n 'a b' src", 'git grep -n x']) pass(bash('haku-reviewer', c));
   for (const c of ['rm -rf x', 'echo hi > f', 'echo hi >> f', 'sed -i s/a/b/ f', 'git commit -m x', 'cat $(echo f)', 'cat `echo f`', 'find . -delete',
-    'find . -exec rm {} ;', 'cat f | tee g', 'cat <(ls)', 'cat a.js; rm b', 'cat a && rm b', 'FOO=1 cat a', 'sort -o f f', 'git diff --output=f', '', 'grep "unterminated']) {
+    'find . -exec rm {} ;', 'cat f | tee g', 'cat <(ls)', 'cat a.js; rm b', 'cat a && rm b', 'FOO=1 cat a', 'sort -o f f', 'git diff --output=f', '', 'grep "unterminated',
+    'git diff {--output=f,HEAD}', 'sed -n${IFS}-i s/a/b/ f', "git diff $'--output=f'", 'git diff \\\n--output=f', 'cat a &', 'cat a |& cat', 'cat <<EOF', 'cat a >/dev/nullX', 'cat "$HOME"', 'cat "a\\b"', 'cat a\nrm b', 'cat a\rrm b',
+    "sed 's/a/b/e' f", "sed -n 'w out' f", 'rg --pre ./x p', 'rg --pr ./x p', 'git grep -Ox p', 'file -C -m x', 'sort --outp=f x', 'sed --in-pl s/a/b/ f', 'git diff --o=f', 'git diff --output=f']) {
     const r = bash('haku-reviewer', c);
     assert.strictEqual(r.status, 0, c);
     const o = JSON.parse(r.stdout);

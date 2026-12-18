@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { tomlString, render } = require('../scripts/lib/codex-agents');
+const CODEX_WORKER = 'On Codex, Claude tool names map as in docs/codex.md of the haku plugin (read files with shell read commands, edit files with apply_patch). Give your report to the orchestrator as your final answer.';
 
 const root = path.join(__dirname, '..');
 const issues = path.join(root, 'scripts', 'issues.js');
@@ -86,6 +87,30 @@ test('rendered file parses as TOML (python tomllib) when python3 is available', 
   const t2 = JSON.parse(r.stdout);
   assert.strictEqual(t2.name, 'haku-worker');
   assert.strictEqual(t2.description, 'say "hi" \\ there');
-  assert.strictEqual(t2.developer_instructions, 'body """ \'\'\' \\ end\nline2\n');
+  assert.strictEqual(t2.developer_instructions, 'body """ \'\'\' \\ end\nline2\n\n## Codex\n\n' + CODEX_WORKER + '\n');
+  fs.rmSync(d, { recursive: true });
+});
+
+test('each role gets its Codex note at the end of developer_instructions', () => {
+  const d = tmp();
+  run(d, '--apply');
+  const read = n => fs.readFileSync(path.join(dirOf(d), `haku-${n}.toml`), 'utf8');
+  assert.ok(read('reviewer').includes('On Codex there are no Read/Grep/Glob tools'));
+  assert.ok(read('reviewer').includes("sed -n 'N,Mp'"));
+  assert.ok(read('worker').includes('docs/codex.md'));
+  assert.ok(read('researcher').includes('On Codex use the web search tool only'));
+  fs.rmSync(d, { recursive: true });
+});
+
+test('files whose line endings became CRLF are still unchanged, not modified', () => {
+  const d = tmp();
+  run(d, '--apply');
+  for (const f of fs.readdirSync(dirOf(d))) {
+    const p = path.join(dirOf(d), f);
+    fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/\n/g, '\r\n'));
+  }
+  const j = JSON.parse(run(d, '--apply').stdout);
+  assert.ok(j.files.every(f => f.state === 'unchanged'), JSON.stringify(j.files));
+  assert.deepStrictEqual(j.warnings, []);
   fs.rmSync(d, { recursive: true });
 });
