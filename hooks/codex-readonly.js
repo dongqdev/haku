@@ -69,7 +69,7 @@ function readOnlyShell(cmd) {
     }
     if (name === 'git') {
       if (!GIT_READ.has(rest[0])) return false;
-      return !(rest[0] === 'grep' && rest.some(a => /^-[a-zA-Z]*O/.test(a)));
+      return !(rest[0] === 'grep' && rest.some(a => /^-[^-]*O/.test(a)));
     }
     if (name === 'sed') {
       let script = null;
@@ -94,7 +94,7 @@ function decide(input) {
   if (role === 'haku-researcher') return 'haku: haku-researcher is read-only and does not read the repository; Bash is not allowed.';
   const cmd = input.tool_input && input.tool_input.command;
   if (readOnlyShell(cmd)) return null;
-  return `haku: read-only: use only allowed read commands (${ALLOWED}). No redirection, $ expansion, backticks, braces, backslashes or tee.`;
+  return `haku: read-only: use only allowed read commands (${ALLOWED}). For revisions like HEAD~1 write HEAD^ or quote them ('HEAD~1'). No redirection, $ expansion, backticks, braces, backslashes or tee.`;
 }
 
 async function main() {
