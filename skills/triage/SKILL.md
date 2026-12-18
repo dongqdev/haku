@@ -9,7 +9,7 @@ Tidy the backlog. Answer the user in Korean. Closing an issue writes to GitHub, 
 
 Helper: `node "${CLAUDE_PLUGIN_ROOT}/scripts/issues.js"` (called `issues.js`).
 
-If `${CLAUDE_PLUGIN_ROOT}` is shown literally instead of as a path (Codex), the plugin root is the folder two levels above this SKILL.md, and you read every `${CLAUDE_PLUGIN_ROOT}` in this file as that path. On Codex, also replace Claude tool names with the ones in the table in `docs/codex.md` (under the plugin root).
+If `${CLAUDE_PLUGIN_ROOT}` is shown literally instead of as a path (Codex), the plugin root is the folder that contains `skills/` (this file is `<root>/skills/<name>/SKILL.md`, so the root is this file's path with the last three segments `skills/<name>/SKILL.md` removed), and you read every `${CLAUDE_PLUGIN_ROOT}` in this file as that path. On Codex, also replace Claude tool names with the ones in the table in `docs/codex.md` (under the plugin root).
 
 ## Decisions
 

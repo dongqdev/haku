@@ -1,10 +1,10 @@
 # Codex에서 haku 쓰기
 
-Codex(GPT)는 스킬 본문의 `${CLAUDE_PLUGIN_ROOT}`를 경로로 채우지 않아 글자 그대로 남고, Claude 전용 도구도 없다. 그래서 각 스킬(`skills/*/SKILL.md`) 맨 앞에 "플러그인 루트는 이 SKILL.md의 두 단계 위 폴더이고, 도구 이름은 이 문서의 표대로 바꿔 쓴다"는 문장이 있다. Claude Code는 `${CLAUDE_PLUGIN_ROOT}`를 실제 경로로 치환하므로 그 문장은 Claude Code에서는 조건이 거짓이라 아무 일도 하지 않는다.
+Codex(GPT)는 스킬 본문의 `${CLAUDE_PLUGIN_ROOT}`를 경로로 채우지 않아 글자 그대로 남고, Claude 전용 도구도 없다. 그래서 각 스킬(`skills/*/SKILL.md`) 맨 앞에 "플러그인 루트는 `skills/`를 담은 폴더이고, 도구 이름은 이 문서의 표대로 바꿔 쓴다"는 문장이 있다. Claude Code는 `${CLAUDE_PLUGIN_ROOT}`를 실제 경로로 치환하므로 그 문장은 Claude Code에서는 조건이 거짓이라 아무 일도 하지 않는다.
 
 ## 플러그인 루트 찾기
 
-Codex는 스킬을 `<skill><name>haku:plan</name><path>…/plugins/cache/haku/haku/<버전>/skills/plan/SKILL.md</path>본문</skill>` 꼴로 모델에 넣는다. 그 `path`에서 두 단계 위(`skills/plan/SKILL.md` -> `skills` -> 플러그인 루트)가 플러그인 루트이다. 스킬 안의 `${CLAUDE_PLUGIN_ROOT}`는 모두 그 경로로 바꿔 읽는다.
+Codex는 스킬을 `<skill><name>haku:plan</name><path>…/plugins/cache/haku/haku/<버전>/skills/plan/SKILL.md</path>본문</skill>` 꼴로 모델에 넣는다. 그 `path`에서 폴더 두 개를 거슬러 올라간 곳, 곧 `skills/`를 담은 폴더(`…/haku/<버전>`)가 플러그인 루트이다(`…/<버전>/skills/plan/SKILL.md`에서 `plan`과 `skills`를 뺀다. 한 단계만 올라가 `skills` 폴더를 루트로 읽지 말 것). 스킬 안의 `${CLAUDE_PLUGIN_ROOT}`는 모두 그 경로로 바꿔 읽는다.
 
 ## 도구 대응표
 
