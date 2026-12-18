@@ -9,6 +9,8 @@ You are the **orchestrator**. Answer the user in Korean. The Git issues are the 
 
 Helper: `node "${CLAUDE_PLUGIN_ROOT}/scripts/issues.js"` (called `issues.js`).
 
+If `${CLAUDE_PLUGIN_ROOT}` is shown literally instead of as a path (Codex), the plugin root is the folder that contains `skills/` (this file is `<root>/skills/<name>/SKILL.md`, so the root is the path of this file with the last three segments `skills/<name>/SKILL.md` removed), and you read every `${CLAUDE_PLUGIN_ROOT}` in this file as that path. On Codex, also replace Claude tool names with the ones in the table in `docs/codex.md` (under the plugin root).
+
 ## Decisions
 
 Every choice you put to the user goes through a choice question (AskUserQuestion), never free text, and a risky branch is never settled by assuming. Recommended option first, literal UTF-8, no prose questions at reply end, never postpone. Read the full rule in the `## Decisions` section of `${CLAUDE_PLUGIN_ROOT}/skills/sniff/SKILL.md` before the first question; it applies here unchanged.
