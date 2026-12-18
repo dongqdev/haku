@@ -1,6 +1,6 @@
 {
   "name": "haku",
-  "version": "0.16.79",
+  "version": "0.16.80",
   "description": "HAKU - Harness Assistant Keeping Users in the loop. Git-issue driven story planning, orchestrator/worker development and verified merge-to-close (GitHub first, GitLab next).",
   "skills": "./skills/",
   "hooks": {

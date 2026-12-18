@@ -40,7 +40,26 @@ Then in the repository you want to work on:
 
 You normally type only these two. `plan` hands a vague goal to `sniff` first and continues into `build` after you approve the plan; type `build` yourself only to resume a story after losing the session. `/haku:sniff` is more than an intake: call it yourself to have an idea or a plan questioned thoroughly. It asks in rounds over a tree of decisions (up to four questions at a time, every one a choice), looks facts up itself, and never lets a branch that touches real money, real data, security or other people's systems pass as an assumption. Anytime: `status` (read-only view of the work), `triage` (sort open issues that belong to no story), `retro` (turn what went wrong into fixes for haku). A story's retro is started when the story ends, and `issues.js retro-due` lists the finished stories still waiting for one.
 
-**Codex:** a Codex plugin cannot bundle subagent roles. Run `node scripts/issues.js codex-agents --cwd <repo>` (dry run; add `--apply` to write) to create `.codex/agents/haku-worker.toml`, `haku-reviewer.toml` and `haku-researcher.toml` from `agents/*.md`. Files you edited by hand are never overwritten. Codex role settings cannot turn file editing off, so the plugin's `PreToolUse` hook (`hooks/codex-readonly.js`) denies file edits for the reviewer and researcher roles and every shell command for the researcher; the reviewer's shell passes only for an allow-list of read commands (cat, grep, ls, `git diff` and the like, no redirection or substitution), because Codex has no read-only file tool; Codex runs plugin hooks only after you trust them once.
+**Using haku in Codex (GPT)**
+
+The same plugin works in Codex. Install it first.
+
+```
+codex plugin marketplace add dongqdev/haku
+codex plugin add haku@haku
+```
+
+Then **start a new session**, or the skills do not show up. Type `$haku` to find the seven skills (display names such as `haku plan` and `haku build`). To update, run `codex plugin marketplace upgrade` and start a new session.
+
+- Choice questions: put `default_mode_request_user_input = true` under `[features]` in `~/.codex/config.toml`. Without it haku asks numbered choices in plain text.
+- Hook trust: Codex runs plugin hooks only after you trust them once (`/hooks`).
+- Subagent roles: a Codex plugin cannot bundle roles, so run this once per repository (leave out `--apply` for a dry run).
+
+```
+node <plugin-root>/scripts/issues.js codex-agents --cwd <repo> --apply
+```
+
+`<plugin-root>` is the plugin folder that contains `skills/`. The command creates `.codex/agents/haku-worker.toml`, `haku-reviewer.toml` and `haku-researcher.toml` from `agents/*.md`; files you edited by hand are never overwritten (`setup` walks you through this step). Codex role settings cannot turn file editing off, so the plugin's `PreToolUse` hook (`hooks/codex-readonly.js`) denies file edits for the reviewer and researcher roles and every shell command for the researcher; the reviewer's shell passes only for an allow-list of read commands (cat, grep, ls, `git diff` and the like, no redirection or substitution). The tool mapping is in `docs/codex.md`.
 
 ## Flow
 
