@@ -14,7 +14,8 @@ const pass = r => { assert.strictEqual(r.status, 0); assert.strictEqual(r.stdout
 test('denies edit and shell tools for the read-only roles', () => {
   for (const role of ['haku-reviewer', 'haku-researcher']) {
     for (const tool of ['apply_patch', 'Write', 'Edit', 'Bash']) {
-      const r = call({ tool_name: tool, subagent: { agent_id: 'a', agent_type: role } });
+      if (role === 'haku-reviewer' && tool === 'Bash') continue;
+      const r = call({ tool_name: tool, tool_input: { command: 'rm -rf x' }, subagent: { agent_id: 'a', agent_type: role } });
       assert.strictEqual(r.status, 0);
       const o = JSON.parse(r.stdout);
       assert.strictEqual(o.hookSpecificOutput.hookEventName, 'PreToolUse');
@@ -43,4 +44,28 @@ test('plugin.json registers the hook as PreToolUse and no hooks/hooks.json exist
   assert.strictEqual(entry.hooks[0].type, 'command');
   assert.strictEqual(entry.hooks[0].command, 'node "${PLUGIN_ROOT}/hooks/codex-readonly.js"');
   assert.strictEqual(fs.existsSync(path.join(root, 'hooks', 'hooks.json')), false);
+});
+
+const bash = (role, command) => call({ tool_name: 'Bash', tool_input: { command }, subagent: { agent_type: role } });
+
+test('reviewer Bash: read commands pass, everything else is denied with the allow-list in the reason', () => {
+  for (const c of ['cat a.js', 'git diff main...HEAD', 'grep -n x f | head', 'grep -n "a|b" f 2>&1', 'ls -la && git status', 'find . -name "*.js"', 'sed -n 1,5p f', 'head f 2>/dev/null']) pass(bash('haku-reviewer', c));
+  for (const c of ['rm -rf x', 'echo hi > f', 'echo hi >> f', 'sed -i s/a/b/ f', 'git commit -m x', 'cat $(echo f)', 'cat `echo f`', 'find . -delete',
+    'find . -exec rm {} ;', 'cat f | tee g', 'cat <(ls)', 'cat a.js; rm b', 'cat a && rm b', 'FOO=1 cat a', 'sort -o f f', 'git diff --output=f', '', 'grep "unterminated']) {
+    const r = bash('haku-reviewer', c);
+    assert.strictEqual(r.status, 0, c);
+    const o = JSON.parse(r.stdout);
+    assert.strictEqual(o.hookSpecificOutput.permissionDecision, 'deny', c);
+    assert.match(o.hookSpecificOutput.permissionDecisionReason, /read-only/);
+    assert.match(o.hookSpecificOutput.permissionDecisionReason, /git diff\|log/);
+  }
+  const r = call({ tool_name: 'Bash', tool_input: { command: 5 }, subagent: { agent_type: 'haku-reviewer' } });
+  assert.strictEqual(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.strictEqual(JSON.parse(call({ tool_name: 'Bash', subagent: { agent_type: 'haku-reviewer' } }).stdout).hookSpecificOutput.permissionDecision, 'deny');
+});
+
+test('researcher Bash is denied even for a read command; other roles are not judged', () => {
+  assert.strictEqual(JSON.parse(bash('haku-researcher', 'cat a.js').stdout).hookSpecificOutput.permissionDecision, 'deny');
+  pass(bash('haku-worker', 'rm -rf x'));
+  pass(call({ tool_name: 'Bash', tool_input: { command: 'rm -rf x' } }));
 });
