@@ -30,7 +30,7 @@ function tomlString(s) {
 // Appended to each role's instructions: the agents/*.md files name Claude Code tools that Codex does not have.
 const CODEX_NOTE = {
   worker: 'On Codex, Claude tool names map as in docs/codex.md of the haku plugin (read files with shell read commands, edit files with apply_patch). Give your report to the orchestrator as your final answer.',
-  reviewer: "On Codex there are no Read/Grep/Glob tools: read files only with read-only shell commands (cat, head, tail, sed -n 'N,Mp', grep, rg, ls, find, wc, git diff/log/show/status/blame/ls-files/grep). A hook blocks every other command and every file edit; if a command is blocked, use a simpler read command.",
+  reviewer: "On Codex there are no Read/Grep/Glob tools: read files only with read-only shell commands (cat, head, tail, sed -n 'N,Mp', grep, ls, find, wc, git diff/log/show/status/blame/ls-files/grep). A hook blocks every other command and every file edit; if a command is blocked, use a simpler read command.",
   researcher: 'On Codex use the web search tool only; do not read or change files.'
 };
 

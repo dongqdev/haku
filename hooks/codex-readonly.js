@@ -10,19 +10,18 @@
 const path = require('path');
 
 const EDIT_TOOLS = new Set(['apply_patch', 'Write', 'Edit']);
-const READ_COMMANDS = new Set(['cat', 'head', 'tail', 'sed', 'grep', 'rg', 'ls', 'find', 'wc', 'sort', 'uniq', 'cut',
-  'diff', 'file', 'stat', 'nl', 'tr', 'jq', 'pwd', 'echo', 'git']);
-const GIT_READ = new Set(['diff', 'log', 'show', 'status', 'blame', 'ls-files', 'grep', 'rev-parse']);
+const READ_COMMANDS = new Set(['cat', 'head', 'tail', 'sed', 'grep', 'ls', 'wc', 'find', 'pwd', 'echo', 'git']);
+const GIT_READ = new Set(['diff', 'log', 'show', 'status', 'blame', 'ls-files', 'grep']);
 const FIND_BAD = /^(-delete|-exec|-execdir|-ok|-okdir|-fprint.*|-fls)$/;
-const ALLOWED = 'cat head tail sed(-n only, script N,Mp) grep rg ls find(no -delete/-exec/-ok/-fprint) wc sort uniq cut diff file stat nl tr jq pwd echo, git diff|log|show|status|blame|ls-files|grep|rev-parse; joined only by | && || ;';
+const ALLOWED = "cat head tail sed(-n only, script N,Mp) grep ls wc find(no -delete/-exec/-ok/-fprint) pwd echo, git diff|log|show|status|blame|ls-files|grep; joined only by | && || ;";
 
 // Long options (or any shortening of them) that run programs or write files.
-const DANGEROUS_LONG = ['output', 'in-place', 'open-files-in-pager', 'pre', 'compile', 'exec'];
+const DANGEROUS_LONG = ['output', 'in-place', 'open-files-in-pager', 'exec'];
 const SED_SCRIPT = /^\d+(,(\d+|\$))?p$/;
 
 // Splits a command into pieces at unquoted && || | ; , each piece a list of words (quotes removed). Returns null when
 // the command cannot be judged: output redirection, input redirection or heredoc, a lone &, |&, backtick, any $,
-// brace, backslash or newline outside single quotes, an open quote.
+// brace, backslash, glob character or newline outside single quotes, an open quote.
 function pieces(cmd) {
   const s = cmd.replace(/(?:2>&1|2>\/dev\/null|>\/dev\/null)(?=$|[\s|;&])/g, ' ');
   if (s.includes('`')) return null;
@@ -42,7 +41,7 @@ function pieces(cmd) {
       else if (c === '$' || c === '\\') return null;
       else word += c;
     } else if (c === "'" || c === '"') { quote = c; if (word === null) word = ''; }
-    else if (/[{}$\\<>\n\r]/.test(c)) return null;
+    else if (/[{}$\\<>\n\r*?[\]~]/.test(c)) return null;
     else if (c === '&') { if (s[i + 1] !== '&') return null; i += 1; endPiece(); }
     else if (c === '|') { if (s[i + 1] === '&') return null; endPiece(); }
     else if (c === ';') endPiece();
@@ -81,8 +80,6 @@ function readOnlyShell(cmd) {
       return script !== null && SED_SCRIPT.test(script);
     }
     if (name === 'find') return !rest.some(a => FIND_BAD.test(a));
-    if (name === 'sort') return !rest.some(a => /^-[a-np-zA-Z]*o/.test(a));
-    if (name === 'file') return !rest.some(a => /^-[a-zA-Z]*C/.test(a));
     return true;
   });
 }
