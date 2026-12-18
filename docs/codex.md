@@ -24,3 +24,4 @@ Codex는 스킬을 `<skill><name>haku:plan</name><path>…/plugins/cache/haku/ha
 - 스킬 본문은 영어, 사용자 답변은 한국어라는 규칙은 Codex에서도 같다.
 - 모든 상태는 Git 이슈에 있으므로, 기다림 도구가 없어도 세션을 새로 열어 이슈를 읽으면 이어 갈 수 있다.
 - `skills/sniff`의 결정 질문은 Codex에서 옵션을 2~3개로 맞춘다.
+- 설치부터 첫 스토리까지(설치 명령, 기능 플래그, 훅 신뢰, `codex-agents`)는 README의 'Codex(GPT)에서 쓰기'에 있다. `setup`은 `codex-agents`를 드라이런으로 보여 주고 승인 뒤 `--apply`로 `.codex/agents/`를 설정 PR에 넣으며, `build`는 `spawn_agent`/`wait_agent`로 에이전트를 띄운다.

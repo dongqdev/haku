@@ -65,6 +65,7 @@ Rules for the apply step:
 - Ask for approval with a choice question. Nothing is written before the answer.
 - **Never push to the default branch** (the first commit of a brand-new empty repository in step 0 is the only exception). `verify.json` must reach the default branch through a normal PR, because verification reads it from there. Create it on a branch `chore/haku-setup`, open the PR, and tell the user it needs their merge.
 - Labels are created with `issues.js labels --apply`.
+- On Codex, the plan also lists the subagent roles: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/issues.js" codex-agents --cwd <repo>` (a dry run, it writes nothing) and show its output. A Codex plugin cannot bundle roles, so they live in the repository. After the approval of the plan (the same choice question), run it again with `--apply` and include the generated `.codex/agents/` files in the setup PR (`chore/haku-setup`). Files edited by hand are never overwritten.
 - Do not edit global Claude settings, rules or hooks here. If the user wants hooks, show the plan and ask separately.
 
 ## 4. Finish
