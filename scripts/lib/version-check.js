@@ -18,13 +18,13 @@ function compareVersions(a, b) {
   return 0;
 }
 
-// plugin.json and the marketplace entry must name the same version.
-function manifestProblems(plugin, marketplace) {
+// plugin.json, the marketplace entry and the Codex manifest must name the same version.
+function manifestProblems(plugin, marketplace, codex) {
   const entry = ((marketplace && marketplace.plugins) || []).find(p => p.name === plugin.name);
   if (!entry) return [`marketplace.json has no entry for "${plugin.name}"`];
-  return entry.version === plugin.version
-    ? []
-    : [`version mismatch: plugin.json ${plugin.version}, marketplace.json ${entry.version}`];
+  if (!codex) return ['.codex-plugin/plugin.json is missing'];
+  if (entry.version === plugin.version && codex.version === plugin.version) return [];
+  return [`version mismatch: plugin.json ${plugin.version}, marketplace.json ${entry.version}, .codex-plugin/plugin.json ${codex.version}`];
 }
 
 // The version must be x.y.z, never lower than the base's, and strictly higher when shipped files changed.
@@ -55,7 +55,7 @@ function notRaisedReason({ changedFiles, uncommittedFiles, base, baseVersion, ve
   }
   const cmp = compareVersions(version, baseVersion);
   if (cmp > 0) {
-    return `the version already beats the base; next: commit the two manifests if they are not committed yet, then run check-version.js ${base}`;
+    return `the version already beats the base; next: commit the three manifests if they are not committed yet, then run check-version.js ${base}`;
   }
   const onlyUncommitted = !changedFiles.length && uncommittedFiles.length;
   const why = onlyUncommitted

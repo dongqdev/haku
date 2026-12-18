@@ -38,14 +38,19 @@ test('a shipped change with an unchanged version is a problem, a raised version 
 
 test('manifest versions must match', () => {
   const plugin = { name: 'p', version: '1.0.0' };
-  assert.deepStrictEqual(manifestProblems(plugin, { plugins: [{ name: 'p', version: '1.0.0' }] }), []);
-  assert.match(manifestProblems(plugin, { plugins: [{ name: 'p', version: '0.9.0' }] })[0], /mismatch/);
+  const codex = { version: '1.0.0' };
+  assert.deepStrictEqual(manifestProblems(plugin, { plugins: [{ name: 'p', version: '1.0.0' }] }, codex), []);
+  assert.match(manifestProblems(plugin, { plugins: [{ name: 'p', version: '0.9.0' }] }, codex)[0], /mismatch/);
   assert.match(manifestProblems(plugin, { plugins: [] })[0], /no entry/);
+  const market = { plugins: [{ name: 'p', version: '1.0.0' }] };
+  assert.deepStrictEqual(manifestProblems(plugin, market, { version: '1.0.0' }), []);
+  assert.match(manifestProblems(plugin, market, { version: '0.9.0' })[0], /mismatch/);
+  assert.match(manifestProblems(plugin, market)[0], /missing/);
 });
 
 test('this repository\'s own manifests agree', () => {
   const read = f => JSON.parse(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'));
-  assert.deepStrictEqual(manifestProblems(read('.claude-plugin/plugin.json'), read('.claude-plugin/marketplace.json')), []);
+  assert.deepStrictEqual(manifestProblems(read('.claude-plugin/plugin.json'), read('.claude-plugin/marketplace.json'), read('.codex-plugin/plugin.json')), []);
 });
 
 test('the version may not go down or stop being x.y.z', () => {

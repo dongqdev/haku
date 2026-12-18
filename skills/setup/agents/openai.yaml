@@ -1,0 +1,3 @@
+interface:
+  display_name: "haku setup"
+  short_description: "저장소에 haku를 처음 설정(도구·인증·브랜치 보호·검증 파일 점검)"

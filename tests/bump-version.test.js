@@ -31,6 +31,7 @@ const write = (repo, file, content) => {
 
 const manifests = v => ({
   plugin: `{\n  "name": "p",\n  "version": "${v}"\n}\n`,
+  codex: `{\n  "name": "p",\n  "version": "${v}",\n  "skills": "./skills/"\n}\n`,
   market: `{\n  "name": "m",\n  "plugins": [\n    { "name": "p", "description": "d", "version": "${v}" }\n  ]\n}\n`
 });
 
@@ -41,6 +42,7 @@ test('bump-version.js fixes both manifests, then check-version.js passes; a reru
   const m = manifests('0.2.0');
   write(repo, '.claude-plugin/plugin.json', m.plugin);
   write(repo, '.claude-plugin/marketplace.json', m.market);
+  write(repo, '.codex-plugin/plugin.json', m.codex);
   write(repo, 'skills/build/SKILL.md', 'build');
   git(repo, 'add', '-A');
   git(repo, 'commit', '-q', '-m', 'base');
@@ -58,6 +60,7 @@ test('bump-version.js fixes both manifests, then check-version.js passes; a reru
   const after = manifests('0.2.1');
   assert.strictEqual(fs.readFileSync(path.join(repo, '.claude-plugin/plugin.json'), 'utf8'), after.plugin);
   assert.strictEqual(fs.readFileSync(path.join(repo, '.claude-plugin/marketplace.json'), 'utf8'), after.market);
+  assert.strictEqual(fs.readFileSync(path.join(repo, '.codex-plugin/plugin.json'), 'utf8'), after.codex);
   assert.strictEqual(run('check-version.js').status, 0);
 
   run('bump-version.js');
@@ -72,6 +75,7 @@ function branchRepo() {
   const m = manifests('0.2.0');
   write(repo, '.claude-plugin/plugin.json', m.plugin);
   write(repo, '.claude-plugin/marketplace.json', m.market);
+  write(repo, '.codex-plugin/plugin.json', m.codex);
   write(repo, 'skills/build/SKILL.md', 'build');
   write(repo, 'tests/a.test.js', 'a');
   write(repo, '.gitignore', 'ignored/\n');
@@ -91,7 +95,7 @@ function bump(repo, cwd = '.') {
 
 const versions = repo => {
   const read = f => JSON.parse(fs.readFileSync(path.join(repo, '.claude-plugin', f), 'utf8'));
-  return [read('plugin.json').version, read('marketplace.json').plugins[0].version];
+  return [read('plugin.json').version, read('marketplace.json').plugins[0].version, JSON.parse(fs.readFileSync(path.join(repo, '.codex-plugin/plugin.json'), 'utf8')).version];
 };
 
 const uncommitted = {
@@ -116,7 +120,7 @@ for (const [kind, change] of Object.entries(uncommitted)) {
     const repo = branchRepo();
     change(repo);
     assert.strictEqual(bump(repo), raisedFor(kind === 'untracked' ? 'skills/new/SKILL.md' : 'skills/build/SKILL.md'));
-    assert.deepStrictEqual(versions(repo), ['0.2.1', '0.2.1']);
+    assert.deepStrictEqual(versions(repo), ['0.2.1', '0.2.1', '0.2.1']);
   });
 }
 
@@ -130,7 +134,7 @@ const assertNotRaised = (line, version, why, next) => {
 test('not raised: nothing changed at all', () => {
   const repo = branchRepo();
   assertNotRaised(bump(repo), '0.2.0', /no shipped files changed/, /after changing a shipped file/);
-  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0']);
+  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0', '0.2.0']);
 });
 
 test('not raised: only uncommitted changes, none of them shipped', () => {
@@ -139,7 +143,7 @@ test('not raised: only uncommitted changes, none of them shipped', () => {
   write(repo, 'README.md', 'new');
   write(repo, 'ignored/skills.js', 'ignored');
   assertNotRaised(bump(repo), '0.2.0', /only uncommitted changes.*no shipped file/, /commit them/);
-  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0']);
+  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0', '0.2.0']);
 });
 
 test('not raised: committed changes touch no shipped files', () => {
@@ -162,11 +166,11 @@ test('not raised: the version already beats the base', () => {
   const repo = branchRepo();
   write(repo, 'skills/build/SKILL.md', 'changed');
   bump(repo);
-  assertNotRaised(bump(repo), '0.2.1', /already beats the base/, /commit the two manifests/);
+  assertNotRaised(bump(repo), '0.2.1', /already beats the base/, /commit the three manifests/);
   git(repo, 'add', '-A');
   git(repo, 'commit', '-q', '-m', 'change');
   assertNotRaised(bump(repo), '0.2.1', /already beats the base/, /check-version\.js main/);
-  assert.deepStrictEqual(versions(repo), ['0.2.1', '0.2.1']);
+  assert.deepStrictEqual(versions(repo), ['0.2.1', '0.2.1', '0.2.1']);
 });
 
 test('not raised: a version behind the base with no shipped change asks for the base', () => {
@@ -174,6 +178,7 @@ test('not raised: a version behind the base with no shipped change asks for the 
   const m = manifests('0.1.0');
   write(repo, '.claude-plugin/plugin.json', m.plugin);
   write(repo, '.claude-plugin/marketplace.json', m.market);
+  write(repo, '.codex-plugin/plugin.json', m.codex);
   git(repo, 'add', '-A');
   git(repo, 'commit', '-q', '-m', 'older');
   git(repo, 'branch', '-f', 'main', 'pr');
@@ -190,7 +195,7 @@ test('untracked files under .haku/ and .claude/ do not raise the version', () =>
   write(repo, '.haku/drafts/plan.md', 'draft');
   write(repo, '.claude/settings.local.json', '{}');
   assertNotRaised(bump(repo, 'tests'), '0.2.0', /no shipped files changed/, /after changing a shipped file/);
-  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0']);
+  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0', '0.2.0']);
   write(repo, 'skills/.claude/notes.md', 'shipped');
   write(repo, '.claude-extra/x.js', 'shipped');
   assert.strictEqual(bump(repo), raisedFor('.claude-extra/x.js, skills/.claude/notes.md'));
@@ -239,8 +244,8 @@ test('refuses to run with a cwd in another repository: nothing changes, both pat
   assert.strictEqual(r.stdout, '');
   assert.ok(r.stderr.includes(fs.realpathSync.native(repo)), r.stderr);
   assert.ok(r.stderr.includes(fs.realpathSync.native(other)), r.stderr);
-  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0']);
-  assert.deepStrictEqual(versions(other), ['0.2.0', '0.2.0']);
+  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0', '0.2.0']);
+  assert.deepStrictEqual(versions(other), ['0.2.0', '0.2.0', '0.2.0']);
 });
 
 test('refuses to run with a cwd outside any repository: nothing changes', () => {
@@ -251,5 +256,5 @@ test('refuses to run with a cwd outside any repository: nothing changes', () => 
   assert.notStrictEqual(r.status, 0);
   assert.strictEqual(r.stdout, '');
   assert.match(r.stderr, /not inside a git repository/);
-  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0']);
+  assert.deepStrictEqual(versions(repo), ['0.2.0', '0.2.0', '0.2.0']);
 });

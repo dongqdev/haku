@@ -2,7 +2,7 @@
 'use strict';
 
 // Usage: bump-version.js [base-ref]   (default origin/main; run in a checkout that has <base-ref>)
-// Sets plugin.json and marketplace.json to the base's patch + 1 when shipped files changed (committed,
+// Sets plugin.json, marketplace.json and .codex-plugin/plugin.json to the base's patch + 1 when shipped files changed (committed,
 // staged, unstaged or untracked and not ignored; untracked files under .haku/ and .claude/ do not count)
 // and the version does not already beat the base. The single output line says why the version was not
 // raised and what to do next, or names the files when only uncommitted ones made it rise.
@@ -60,6 +60,7 @@ function main(base = 'origin/main') {
   if (!own || !samePath(own, here)) throw new Error(`refused: the current folder is in the repository ${here}, but this script belongs to ${own}; run it inside ${own}`);
   const pluginFile = path.join(root, '.claude-plugin/plugin.json');
   const marketFile = path.join(root, '.claude-plugin/marketplace.json');
+  const codexFile = path.join(root, '.codex-plugin/plugin.json');
   const plugin = JSON.parse(fs.readFileSync(pluginFile, 'utf8'));
   const baseVersion = JSON.parse(git('show', `${base}:.claude-plugin/plugin.json`)).version;
   const changedFiles = git('diff', '--name-only', '--no-renames', `${base}...HEAD`).split('\n').filter(Boolean);
@@ -67,6 +68,7 @@ function main(base = 'origin/main') {
   const version = targetVersion({ changedFiles: [...changedFiles, ...uncommittedFiles], baseVersion, version: plugin.version });
   setVersion(pluginFile, plugin.name, version);
   setVersion(marketFile, plugin.name, version);
+  setVersion(codexFile, plugin.name, version);
   const note = version === plugin.version
     ? `: not raised, ${notRaisedReason({ changedFiles, uncommittedFiles, base, baseVersion, version })}`
     : uncommittedOnlyNote({ changedFiles, uncommittedFiles });
