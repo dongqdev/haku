@@ -1,0 +1,3 @@
+interface:
+  display_name: "haku triage"
+  short_description: "스토리에 속하지 않은 열린 이슈를 정리해 유지·종료를 제안하고 확인된 것만 적용"

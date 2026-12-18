@@ -85,7 +85,7 @@ Claude Code를 위한 개인용 크로스 플랫폼 하네스입니다. 작업�
 <details>
 <summary>릴리스</summary>
 
-Claude Code는 설치된 플러그인을 **버전**을 키로 하는 캐시에 보관하므로, 버전을 그대로 둔 채 병합된 변경은 설치된 사본에 닿지 않습니다(`plugin update`는 "이미 최신 버전"이라고 답합니다). 그러므로 `skills/`, `agents/`, `scripts/`, `.claude-plugin/`을 바꾸는 모든 PR은 `.claude-plugin/plugin.json`과 `.claude-plugin/marketplace.json` 양쪽의 버전을 올려야 하고, CI(`scripts/check-version.js`)가 이를 강제합니다. 수정은 패치, 새 동작은 마이너, 이름 변경은 버전이 1.0 미만인 동안 설명을 덧붙인 마이너로 올립니다.
+Claude Code는 설치된 플러그인을 **버전**을 키로 하는 캐시에 보관하므로, 버전을 그대로 둔 채 병합된 변경은 설치된 사본에 닿지 않습니다(`plugin update`는 "이미 최신 버전"이라고 답합니다). 그러므로 `skills/`, `agents/`, `scripts/`, `.claude-plugin/`을 바꾸는 모든 PR은 `.claude-plugin/plugin.json`과 `.claude-plugin/marketplace.json` 양쪽(과 Codex용 `.codex-plugin/plugin.json`)의 버전을 올려야 하고, CI(`scripts/check-version.js`)가 이를 강제합니다. 수정은 패치, 새 동작은 마이너, 이름 변경은 버전이 1.0 미만인 동안 설명을 덧붙인 마이너로 올립니다.
 
 실행 중인 세션에서 릴리스를 받으려면 `/plugin marketplace update haku`를 한 뒤 `/reload-plugins`를 실행하세요. 그래도 세션에 옛 스킬이 보이면 터미널에서 `claude plugin update haku@haku`를 실행하고 세션을 다시 시작하세요(세션 안에는 `/plugin update` 명령이 없습니다).
 
