@@ -40,7 +40,7 @@ HTTPS 주소를 쓰세요. `owner/repo` 줄임 표기는 SSH로 풀려서, SSH �
 
 보통은 이 두 개만 입력하면 됩니다. `plan`은 목표가 흐리면 먼저 `sniff`로 넘기고, 계획을 승인하면 `build`로 이어 갑니다. `build`를 직접 입력하는 것은 세션을 잃은 뒤 스토리를 이어서 할 때뿐입니다. `/haku:sniff`는 접수 절차만이 아닙니다. 아이디어나 계획을 깊이 따져 보고 싶을 때 직접 부르세요. 결정 나무를 라운드로 파고들며(한 번에 최대 4개, 모두 선택지), 사실은 스스로 찾고, 실제 돈·실제 데이터·보안·다른 사람의 시스템에 닿는 가지는 가정으로 넘기지 않습니다. 언제든 쓸 수 있는 것: `status`(작업 현황, 읽기 전용), `triage`(스토리에 속하지 않은 열린 이슈 정리), `retro`(잘못된 점을 haku 수정으로 바꾸기). 스토리가 끝나면 그 스토리의 retro가 바로 시작되고, 아직 retro를 기다리는 끝난 스토리는 `issues.js retro-due`로 볼 수 있습니다.
 
-**Codex:** Codex 플러그인은 서브에이전트 역할을 묶을 수 없습니다. `node scripts/issues.js codex-agents --cwd <저장소>`(드라이런, `--apply`를 붙이면 씀)로 `agents/*.md`에서 `.codex/agents/haku-worker.toml`, `haku-reviewer.toml`, `haku-researcher.toml`을 만듭니다. 손으로 고친 파일은 덮어쓰지 않습니다. Codex 역할 설정으로는 파일 편집을 끌 수 없어서, 플러그인의 `PreToolUse` 훅(`hooks/codex-readonly.js`)이 reviewer·researcher 역할의 편집·셸 도구를 거부합니다. Codex는 플러그인 훅을 처음 한 번 신뢰 승인해야 실행합니다.
+**Codex:** Codex 플러그인은 서브에이전트 역할을 묶을 수 없습니다. `node scripts/issues.js codex-agents --cwd <repo>`(드라이런, `--apply`를 붙이면 씀)로 `agents/*.md`에서 `.codex/agents/haku-worker.toml`, `haku-reviewer.toml`, `haku-researcher.toml`을 만듭니다. 손으로 고친 파일은 덮어쓰지 않습니다. Codex 역할 설정으로는 파일 편집을 끌 수 없어서, 플러그인의 `PreToolUse` 훅(`hooks/codex-readonly.js`)이 reviewer·researcher 역할의 편집·셸 도구를 거부합니다. Codex는 플러그인 훅을 처음 한 번 신뢰 승인해야 실행합니다.
 
 ## 흐름
 
