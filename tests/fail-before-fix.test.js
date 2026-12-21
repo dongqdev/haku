@@ -12,7 +12,7 @@ const { failBeforeFixWarnings } = require('../scripts/lib/pr-body');
 // test is never deleted as a temporary artifact.
 const S = {
   WORKER: sec('agents/worker.md', /^ {3}- \*\*Fail before the fix:\*\*/, /^ {3}- \*\*Blocked push or PR:\*\*/),
-  BUILD: sec('skills/build/SKILL.md', /^ {3}- \*\*Fail before the fix:\*\*/, /^ {3}- \*\*Check-weakening files:\*\*/)
+  BUILD: sec('skills/build/references/verification.md', /^ {3}- \*\*Fail before the fix:\*\*/, /^ {3}- \*\*When the run check failed:\*\*/)
 };
 
 const { WORKER, BUILD } = S;

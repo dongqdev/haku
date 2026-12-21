@@ -6,9 +6,11 @@ const fs = require('fs');
 const path = require('path');
 
 const skill = fs.readFileSync(path.join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8');
-const rule = skill.match(/\n10\. \*\*Waiting on state that sends no notification\.\*\*([^\n]*)/);
+const waiting = fs.readFileSync(path.join(__dirname, '..', 'skills', 'build', 'references', 'waiting.md'), 'utf8');
+const rule = waiting.match(/\n10\. \*\*Waiting on state that sends no notification\.\*\*([^\n]*)/);
 
 test('build skill tells the orchestrator to watch external state instead of only asking the user to wait', () => {
+  assert.match(skill, /references\/waiting\.md/);
   assert.ok(rule, 'step 10 (waiting on state that sends no notification) missing');
   const text = rule[1];
   assert.match(text, /background watcher/);
@@ -28,7 +30,7 @@ test('the watcher rule does not contradict the worker-report rule (no polling fo
 });
 
 test('the build skill keeps the loop moving: scheduled checks, no idling on a question, gates stay closed', () => {
-  const sec = skill.split('\n## Keeping the loop moving')[1].split('\n## ')[0];
+  const sec = waiting.split('\n## Keeping the loop moving')[1].split('\n## ')[0];
   assert.match(sec, /ScheduleWakeup/);
   assert.match(sec, /\/loop/);
   assert.match(sec, /double the interval/);

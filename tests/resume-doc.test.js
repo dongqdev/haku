@@ -19,7 +19,7 @@ test('resume.md leads with events, names the constraints and never allows mergin
 });
 
 test('build goal condition has an end state, evidence and a turn cap; resume.md compares the official features', () => {
-  const b = read('skills/build/SKILL.md');
+  const b = read('skills/build/references/waiting.md');
   assert.match(b, /\/goal "<end state>, shown by <printed evidence>, or stop after N turns"/);
   assert.match(b, /waiting on the user/);
   const r = read('docs/resume.md');

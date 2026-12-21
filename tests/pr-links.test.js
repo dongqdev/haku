@@ -13,7 +13,7 @@ const { createGitHubHost } = require('../scripts/lib/github-host');
 const BUILD = 'skills/build/SKILL.md';
 const S = {
   APPROVAL: sec(BUILD, /^5\. \*\*Merge approval\.\*\*/, /^6\. /),
-  WAITING: sec(BUILD, /^10\. \*\*Waiting on state that sends no notification\.\*\*/, /^## /),
+  WAITING: sec('skills/build/references/waiting.md', /^10\. \*\*Waiting on state that sends no notification\.\*\*/, /^## /),
   SETUP_FINISH: sec('skills/setup/SKILL.md', /^## 4\. Finish/)
 };
 const { APPROVAL, WAITING, SETUP_FINISH } = S;

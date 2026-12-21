@@ -10,7 +10,7 @@ const { TO_END, sec, pin, checkPinMutations } = require('./scenario-helpers');
 const BUILD = 'skills/build/SKILL.md';
 const S = {
   BUILD_STEP2: sec(BUILD, /^2\. \*\*Start a worker per task\.\*\*/, /^3\. /),
-  BUILD_RESEARCH: sec(BUILD, /^## Research on the web/),
+  BUILD_RESEARCH: sec('skills/build/references/research.md', /^# Research on the web/),
   BUILD_RULES: sec(BUILD, /^## Rules for workers/),
   PLAN_DRAFT: sec('skills/plan/SKILL.md', /^## 2\. Draft/),
   PLAN_APPROVAL: sec('skills/plan/SKILL.md', /^## 4\. Approval gate/),

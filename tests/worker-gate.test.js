@@ -14,9 +14,10 @@ const S = {
   STEP5: sec(BUILD, /^5\. \*\*Merge approval\.\*\*/, /^6\. /),
   STEP7: sec(BUILD, /^7\. \*\*Before any further push/, /^8\. /),
   STEP8: sec(BUILD, /^8\. \*\*Finish the worker\.\*\*/, /^9\. /),
+  CLEANUP_EXCEPTIONS: sec('skills/build/references/workers.md', /^## Finish the worker/),
   WORKER_PUSH: sec('agents/worker.md', /^6\. Before every push/, /^7\. /)
 };
-const { STEP5, STEP7, STEP8, WORKER_PUSH } = S;
+const { STEP5, STEP7, STEP8, CLEANUP_EXCEPTIONS, WORKER_PUSH } = S;
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -177,12 +178,12 @@ test('the skills and the worker tell the model about the frozen pull request and
   pin(STEP7, /run `issues\.js pr-state --issue N`/);
   pin(STEP7, /Push only on exit 0/);
   pin(STEP7, /Any other exit code \(for example 1: the state could not be checked\) also means do not push/);
-  pin(STEP8, /a count of `null` means it could not be determined/);
-  pin(STEP8, /listed in `ignoredFilesDeleted`/);
+  pin(CLEANUP_EXCEPTIONS, /a count of `null` means it could not be determined/);
+  pin(CLEANUP_EXCEPTIONS, /listed in `ignoredFilesDeleted`/);
   const build = require('./scenario-helpers').readDoc(BUILD);
   assert.strictEqual((build.match(/^8\. /gm) || []).length, 1, 'step numbers must not repeat');
   pin(STEP8, /holds commits that came after the merged pull request/);
-  pin(STEP8, /`--discard` throws uncommitted files away and is used only after asking the user with a choice question/);
+  pin(CLEANUP_EXCEPTIONS, /`--discard` throws uncommitted files away and is used only after asking the user with a choice question/);
   pin(WORKER_PUSH, /run `issues\.js pr-state --issue N`/);
   pin(WORKER_PUSH, /Push only if it exits 0/);
 });

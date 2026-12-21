@@ -14,7 +14,7 @@ test('plan treats an unsourced negative claim about an outside service as unchec
 });
 
 test('build checks the outside-fact premise before a choice question', () => {
-  assert.match(read('skills/build/SKILL.md'), /Before a choice question rests on an outside fact/);
+  assert.match(read('skills/build/references/research.md'), /Before a choice question rests on an outside fact/);
 });
 
 test('researcher reports how much it read and never says "none" after a partial read', () => {

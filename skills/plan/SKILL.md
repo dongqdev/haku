@@ -81,18 +81,24 @@ Rules for a good draft:
   - **T3** - cannot be automated or no test machine exists; a person measures with a measurement document. Prefer T1/T2.
 - Milestone and story verification covers integration and is run on the default branch after merges.
 
+### Mockup delivery
+
+For a mockup, put a `## Delivery` section in the story body. Record the screens and interactions, applicable viewport sizes, sample data, browser checks, and artifacts the user should receive. Give each artifact a destination, such as committed source, screenshots retained outside task worktrees, or an explicitly approved preview. Include the runnable check and expected results in task acceptance. Keep a cohesive mockup in one task when it fits its scope and verification tier. If a browser check needs a tool available only to the orchestrator, plan for that session to run the check. Use T3 if only a person can judge the required result.
+
 ## 3. Validate
 
 Run `issues.js publish <draft>` **without** `--apply`. It validates the draft and prints what would be created. Fix every reported error before showing anything to the user.
 
 ## 4. Approval gate
 
-Show the user, in Korean: the story goal, a table of milestones and tasks (title, verify tier, scope, dependencies, worker mode and, for a session, its reason, and for a task that changes behaviour the run command and expected output from its acceptance criteria), which tasks can run in parallel, the maximum workers, and the merge mode. Ask with a choice question (literal UTF-8 text, no `\uXXXX` escapes): approve, edit, or cancel. Offer the merge mode here:
+Show the user, in Korean: the story goal, a table of milestones and tasks (title, verify tier, scope, dependencies, worker mode and, for a session, its reason, and for a task that changes behaviour the run command and expected output from its acceptance criteria), which tasks can run in parallel, the maximum workers, and the merge mode. Ask with a choice question (literal UTF-8 text, no `\uXXXX` escapes). Offer the merge mode here:
 
 - **approve-each** (default): the user approves every merge.
 - **auto-when-verified**: allowed only if every task is T1/T2 and `issues.js branch-protection` reports the default branch as `protected`; T3 tasks never auto-merge. With any other state (`weak`, `ruleset`, `unprotected`, `unavailable`, `unknown`) offer `approve-each` only and say why in one sentence. Write the chosen mode into the draft as `story.mergeMode`; `publish` records it on the story issue as a `Merge-Mode:` line, which `build` reads. A command that fails counts as `unknown`.
 
 Full automatic merging without verification is not offered.
+
+For an eligible story, combine plan and merge-policy approval in one question: **Approve with per-PR approval**, **Approve verified auto-merge**, or **Revise or stop**. For other stories omit the auto-merge option. Show the approved scope, checks and delivery destinations in that question's context. Write the selected mode explicitly, including `approve-each`, and revalidate the final draft before publishing. Selecting verified auto-merge authorizes only qualifying PRs in this story, through implementation, verification, merge and delivery. It does not authorize a wider scope, deployment, waiver or an unapproved destination.
 
 ## 5. Register and hand over
 

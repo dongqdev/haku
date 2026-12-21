@@ -9,7 +9,7 @@
 
 <h3 align="center"><b>H</b>arness <b>A</b>ssistant <b>K</b>eeping <b>U</b>sers in the loop</h3>
 
-<p align="center">haku는 Claude Code용 개발 도구입니다. GitHub 이슈로 계획을 세우고, 워커가 개발하고, 검증하며, 병합은 사람이 결정합니다.</p>
+<p align="center">haku는 Claude Code와 Codex CLI용 개발 하네스입니다. GitHub 이슈로 계획을 세우고, 워커가 개발하고, 검증하며, 병합은 사람이 결정합니다.</p>
 
 <p align="center">
   <a href="https://github.com/dongqdev/haku/blob/main/.claude-plugin/plugin.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdongqdev%2Fhaku%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=4A2E20&labelColor=F4ECE1" alt="버전"></a>
@@ -21,6 +21,8 @@
 
 ## 설치
 
+Claude Code는 아래 명령으로 설치하세요. Codex CLI 사용자는 [Codex 설치 및 시작](#codex-installation-and-setup)을 보세요.
+
 ```
 /plugin marketplace add https://github.com/dongqdev/haku.git
 /plugin install haku@haku
@@ -30,7 +32,7 @@ HTTPS 주소를 쓰세요. `owner/repo` 줄임 표기는 SSH로 풀려서, SSH �
 
 ## 사용법
 
-그다음 작업할 저장소에서:
+Claude Code에서 작업할 저장소를 연 뒤 다음 명령을 실행합니다.
 
 ```
 /haku:setup         # 저장소마다 한 번: 점검, 계획, 승인, 설정 PR
@@ -40,9 +42,11 @@ HTTPS 주소를 쓰세요. `owner/repo` 줄임 표기는 SSH로 풀려서, SSH �
 
 보통은 이 두 개만 입력하면 됩니다. `plan`은 목표가 흐리면 먼저 `sniff`로 넘기고, 계획을 승인하면 `build`로 이어 갑니다. `build`를 직접 입력하는 것은 세션을 잃은 뒤 스토리를 이어서 할 때뿐입니다. `/haku:sniff`는 접수 절차만이 아닙니다. 아이디어나 계획을 깊이 따져 보고 싶을 때 직접 부르세요. 결정 나무를 라운드로 파고들며(한 번에 최대 4개, 모두 선택지), 사실은 스스로 찾고, 실제 돈·실제 데이터·보안·다른 사람의 시스템에 닿는 가지는 가정으로 넘기지 않습니다. 언제든 쓸 수 있는 것: `status`(작업 현황, 읽기 전용), `triage`(스토리에 속하지 않은 열린 이슈 정리), `retro`(잘못된 점을 haku 수정으로 바꾸기). 스토리가 끝나면 그 스토리의 retro가 바로 시작되고, 아직 retro를 기다리는 끝난 스토리는 `issues.js retro-due`로 볼 수 있습니다.
 
+<a id="codex-installation-and-setup"></a>
+
 **Codex(GPT)에서 쓰기**
 
-Codex에서도 같은 플러그인을 씁니다. 먼저 설치합니다.
+터미널에서 haku 마켓플레이스를 등록하고 플러그인을 설치합니다.
 
 ```
 codex plugin marketplace add dongqdev/haku
@@ -51,17 +55,25 @@ codex plugin add haku@haku
 
 그다음 **새 세션을 시작**해야 스킬이 보입니다. `$haku`를 입력하면 일곱 스킬(표시 이름 `haku plan`, `haku build` 등)을 찾을 수 있습니다. 업데이트는 `codex plugin marketplace upgrade`를 실행한 뒤 새 세션을 시작합니다.
 
+설치 후 작업할 저장소에서 Codex를 열고 스킬 선택기에서 **haku setup**을 고르세요. 설정 계획을 승인하면 setup이 서브에이전트 역할 파일을 설정 PR에 넣습니다. 설정이 반영된 뒤 새 세션에서 **haku plan**으로 시작하세요.
+
 - 선택지 질문: `~/.codex/config.toml`의 `[features]`에 `default_mode_request_user_input = true`를 두기를 권합니다. 없으면 haku가 번호 붙인 선택지를 글로 묻습니다.
 - 훅 신뢰: Codex는 플러그인 훅을 처음 한 번 신뢰 승인해야 실행합니다(`/hooks`).
-- 서브에이전트 역할: Codex 플러그인은 역할을 묶을 수 없으므로 저장소마다 한 번 다음을 실행합니다(`--apply`를 빼면 드라이런).
+- 서브에이전트 역할: setup이 역할 파일을 준비합니다. 직접 준비하려면 작업할 저장소에서 다음 명령을 실행합니다(`--apply`를 빼면 드라이런).
 
 ```
 node <plugin-root>/scripts/issues.js codex-agents --cwd <repo> --apply
 ```
 
-`<plugin-root>`는 `skills/`를 담은 플러그인 폴더입니다. 이 명령이 `agents/*.md`에서 `.codex/agents/haku-worker.toml`, `haku-reviewer.toml`, `haku-researcher.toml`을 만들며, 손으로 고친 파일은 덮어쓰지 않습니다(`setup`이 이 단계를 안내합니다). Codex 역할 설정으로는 파일 편집을 끌 수 없어서, 플러그인의 `PreToolUse` 훅(`hooks/codex-readonly.js`)이 reviewer·researcher 역할의 파일 편집과 researcher의 모든 셸 명령을 거부하고, reviewer의 셸은 읽기 명령 허용 목록(cat, grep, ls, `git diff` 등, 리디렉션·치환 없음)만 통과시킵니다. 도구 대응은 `docs/codex.md`를 보세요.
+`<plugin-root>`는 `skills/`를 담은 플러그인 폴더입니다. 이 명령이 `agents/*.md`에서 `.codex/agents/haku-worker.toml`, `haku-reviewer.toml`, `haku-researcher.toml`을 만들며, 손으로 고친 파일은 덮어쓰지 않습니다(`setup`이 이 단계를 안내합니다). Codex 역할 설정으로는 파일 편집을 끌 수 없어서, 플러그인의 `PreToolUse` 훅(`hooks/codex-readonly.js`)이 reviewer·researcher 역할의 파일 편집과 researcher의 모든 셸 명령을 거부하고, reviewer의 셸은 읽기 명령 허용 목록(cat, grep, ls, `git diff` 등, 리디렉션·치환 없음)만 통과시킵니다. Codex에서 build는 서브에이전트를 사용합니다. 세션 워커와 도구 차이는 [Codex 도구 대응표](docs/codex.md)를 보세요.
+
+사용 한도 등으로 실행이 중단되면, 다시 요청할 수 있을 때 기존 대화에서 이어가세요. CLI에서는 `codex resume`으로 대화를 선택할 수 있습니다. 새 대화에서 시작한다면 **haku build**에 기존 스토리 이슈 번호를 주면 됩니다. haku는 GitHub 이슈, PR, 워크트리에서 진행 상태를 확인하며, 한도 초기화 시 자동 재시작을 예약하지 않습니다.
+
+로컬 Codex CLI에서 자동 재개가 필요하면 서드파티 도구 [unsnooze](https://github.com/saaranshM/unsnooze)를 사용할 수 있습니다. 프로젝트 문서에 따르면 한도 초기화 시각을 감지하고 같은 세션을 다시 엽니다.
 
 ## 흐름
+
+목업을 계획할 때 결과물, 브라우저 검사, 전달 위치와 병합 방식을 한 번에 승인합니다. 검증 후 자동 병합이 허용된 스토리는 승인 범위 안에서 구현과 검증을 마치고, 조건을 충족한 PR을 병합한 뒤 결과물과 검증 결과를 전달합니다. [목업 토큰 비교](docs/mockup-token-benchmark.md)
 
 1. `plan`이 스토리 / 마일스톤 / 작업을 로컬에서 초안으로 만들어 보여 주고, 승인한 뒤에만 이슈를 등록합니다.
 2. `build`가 준비된 작업마다 워커를 하나씩 시작합니다(각자 워크트리와 `task/<N>-slug` 브랜치, 제목에 영문·숫자 단어가 없으면 `task/<N>`, 기본 최대 2개).
@@ -71,7 +83,7 @@ node <plugin-root>/scripts/issues.js codex-agents --cwd <repo> --apply
 
 ## 더 알아보기
 
-Claude Code를 위한 개인용 크로스 플랫폼 하네스입니다. 작업마다 워크트리 워커를 두는 방식, 이슈 기반 조율, 병합 관문의 아이디어는 [ECC](https://github.com/affaan-m/ECC)(MIT)에서 왔고, 코드는 처음부터 새로 썼으며 ECC의 코드를 담고 있지 않습니다.
+Claude Code와 Codex CLI에서 쓰는 개인용 크로스 플랫폼 하네스입니다. 작업마다 워크트리 워커를 두는 방식, 이슈 기반 조율, 병합 관문의 아이디어는 [ECC](https://github.com/affaan-m/ECC)(MIT)에서 왔고, 코드는 처음부터 새로 썼으며 ECC의 코드를 담고 있지 않습니다.
 작업은 Git 이슈로 관리하고, 계획을 세운 세션이 오케스트레이터가 되어 작업마다 워커 하나를 돌립니다.
 상태: GitHub 우선입니다. GitLab은 아직 지원하지 않습니다. 테스트는 Linux, macOS, Windows의 CI에서 돌지만, 실제 사용은 Linux에서만 확인했습니다. 현재 버전은 위의 뱃지를 보세요.
 
