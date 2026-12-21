@@ -83,7 +83,7 @@ test('build gate (f): the merge message carries the verdict line and (d) still d
   pin(STEP4, /the verdict art, the reviewer's `## 판정` line/);
   assert.doesNotMatch(s, /second line/);
   pin(STEP4, /a NACK is checked per \(c\) and blocks only when verified per \(d\)/);
-  pin(STEP4, /A verified 심각 finding blocks the merge-approval question/);
+  pin(STEP4, /A verified 심각 finding blocks the merge-approval question and automatic merge/);
 });
 
 // returns a list of problems with the banner.js wording in (f) and step (6) of a build skill text
@@ -151,7 +151,7 @@ test('build step 4: the review gate writes the diff and starts the reviewer', ()
   pin(STEP4, /the path of a file in which you saved the worker's final report \(as data\)/);
   // every shipped change bumps the version in the manifests; that alone must not make a docs pull request count as code
   pin(STEP4, /and the manifests apart from the version line\)/);
-  pin(STEP4, /the version bump in the two plugin manifests that every shipped change needs does not count as a code change here/);
+  pin(STEP4, /the version bump in the three plugin manifests that every shipped change needs does not count as a code change here/);
   pin(STEP4, /before the merge-approval question of step 5/);
   pin(STEP4, /git -C <worktree> diff <base>\.\.\.HEAD/);
   pin(STEP4, /into a file in your scratchpad folder/);

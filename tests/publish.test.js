@@ -89,6 +89,27 @@ test('dry-run creates nothing', () => {
   assert.strictEqual(result.plan.length, 4);
 });
 
+test('a mockup story preserves its approved merge mode and delivery scope on publication', () => {
+  const delivery = '## Delivery\n\n- Verify three appointment cards in a desktop and mobile viewport.\n- Deliver index.html and screenshots.';
+  for (const mergeMode of ['approve-each', 'auto-when-verified']) {
+    const plan = draft();
+    Object.assign(plan.story, { title: 'Appointment dashboard mockup', kind: 'design', body: delivery, mergeMode });
+    plan.milestones[0].tasks = [{
+      id: 'T1', kind: 'design', title: 'Implement and verify the mockup',
+      acceptance: ['Run node verify.mjs and confirm the three cards have confirmation controls.'],
+      scope: ['index.html', 'verify.mjs'], verify: verifyT1,
+    }];
+    const host = fakeHost();
+    assert.strictEqual(publish(host, plan).ok, true);
+    assert.deepStrictEqual(host.issues, []);
+    assert.strictEqual(publish(host, plan, { apply: true }).ok, true);
+    assert.ok(host.issues[0].body.startsWith(delivery));
+    assert.ok(host.issues[0].body.includes(`\nMerge-Mode: ${mergeMode}\n`));
+    assert.match(host.issues[2].body, /node verify\.mjs/);
+    assert.match(host.issues[2].body, /Scope: index\.html, verify\.mjs/);
+  }
+});
+
 test('apply creates parents first, links children, labels with sprint and assignee', () => {
   const host = fakeHost();
   const result = publish(host, draft(), { apply: true, orchestrator: 'session-abc' });

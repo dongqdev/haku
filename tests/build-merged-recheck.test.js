@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-const FILE = 'skills/build/SKILL.md';
+const FILE = 'skills/build/references/verification.md';
 const read = () => fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8').replace(/\r\n/g, '\n');
 
 const RULES = [

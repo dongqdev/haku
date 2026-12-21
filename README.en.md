@@ -9,7 +9,7 @@
 
 <h3 align="center"><b>H</b>arness <b>A</b>ssistant <b>K</b>eeping <b>U</b>sers in the loop</h3>
 
-<p align="center">haku is a development tool for Claude Code: it plans with GitHub issues, lets workers develop, verifies the work, and leaves the merge to a person.</p>
+<p align="center">haku is a development harness for Claude Code and Codex CLI. It plans with GitHub issues, lets workers develop, verifies the work, and leaves the merge to a person.</p>
 
 <p align="center">
   <a href="https://github.com/dongqdev/haku/blob/main/.claude-plugin/plugin.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdongqdev%2Fhaku%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=4A2E20&labelColor=F4ECE1" alt="Version"></a>
@@ -20,6 +20,8 @@
 </p>
 
 ## Install
+
+For Claude Code, use the commands below. For Codex CLI, see [Codex installation and setup](#codex-installation-and-setup).
 
 ```
 /plugin marketplace add https://github.com/dongqdev/haku.git
@@ -40,9 +42,11 @@ Then in the repository you want to work on:
 
 You normally type only these two. `plan` hands a vague goal to `sniff` first and continues into `build` after you approve the plan; type `build` yourself only to resume a story after losing the session. `/haku:sniff` is more than an intake: call it yourself to have an idea or a plan questioned thoroughly. It asks in rounds over a tree of decisions (up to four questions at a time, every one a choice), looks facts up itself, and never lets a branch that touches real money, real data, security or other people's systems pass as an assumption. Anytime: `status` (read-only view of the work), `triage` (sort open issues that belong to no story), `retro` (turn what went wrong into fixes for haku). A story's retro is started when the story ends, and `issues.js retro-due` lists the finished stories still waiting for one.
 
+<a id="codex-installation-and-setup"></a>
+
 **Using haku in Codex (GPT)**
 
-The same plugin works in Codex. Install it first.
+Register the haku marketplace and install the plugin from your terminal.
 
 ```
 codex plugin marketplace add dongqdev/haku
@@ -51,17 +55,25 @@ codex plugin add haku@haku
 
 Then **start a new session**, or the skills do not show up. Type `$haku` to find the seven skills (display names such as `haku plan` and `haku build`). To update, run `codex plugin marketplace upgrade` and start a new session.
 
+Open Codex in the repository you want to work on and select **haku setup** from the skill picker. When you approve the setup plan, setup includes the subagent role files in its configuration PR. Once the configuration is in place, start a new session and select **haku plan**.
+
 - Choice questions: put `default_mode_request_user_input = true` under `[features]` in `~/.codex/config.toml`. Without it haku asks numbered choices in plain text.
 - Hook trust: Codex runs plugin hooks only after you trust them once (`/hooks`).
-- Subagent roles: a Codex plugin cannot bundle roles, so run this once per repository (leave out `--apply` for a dry run).
+- Subagent roles: setup prepares the role files. To prepare them manually, run the following in your target repository (leave out `--apply` for a dry run).
 
 ```
 node <plugin-root>/scripts/issues.js codex-agents --cwd <repo> --apply
 ```
 
-`<plugin-root>` is the plugin folder that contains `skills/`. The command creates `.codex/agents/haku-worker.toml`, `haku-reviewer.toml` and `haku-researcher.toml` from `agents/*.md`; files you edited by hand are never overwritten (`setup` walks you through this step). Codex role settings cannot turn file editing off, so the plugin's `PreToolUse` hook (`hooks/codex-readonly.js`) denies file edits for the reviewer and researcher roles and every shell command for the researcher; the reviewer's shell passes only for an allow-list of read commands (cat, grep, ls, `git diff` and the like, no redirection or substitution). The tool mapping is in `docs/codex.md`.
+`<plugin-root>` is the plugin folder that contains `skills/`. The command creates `.codex/agents/haku-worker.toml`, `haku-reviewer.toml` and `haku-researcher.toml` from `agents/*.md`; files you edited by hand are never overwritten (`setup` walks you through this step). Codex role settings cannot turn file editing off, so the plugin's `PreToolUse` hook (`hooks/codex-readonly.js`) denies file edits for the reviewer and researcher roles and every shell command for the researcher; the reviewer's shell passes only for an allow-list of read commands (cat, grep, ls, `git diff` and the like, no redirection or substitution). On Codex, build uses subagents. See the [Codex tool mapping](docs/codex.md) for session worker limitations and tool differences.
+
+If a usage limit interrupts a run, continue the conversation once you can send requests again. In the CLI, use `codex resume` to select the conversation. In a new conversation, give **haku build** the existing story issue number. haku checks progress in GitHub issues, PRs, and worktrees. It does not schedule a restart when the limit resets.
+
+For automatic resumption in a local Codex CLI, see the third-party tool [unsnooze](https://github.com/saaranshM/unsnooze). Its documentation describes how it detects the reset time and reopens the same session.
 
 ## Flow
+
+For a mockup, approve the deliverables, browser checks, delivery destinations, and merge mode together during planning. When the story qualifies for verified auto-merge, haku implements and verifies the work within the approved scope, merges eligible PRs, and delivers the artifacts and verification results. [Mockup token benchmark](docs/mockup-token-benchmark.md)
 
 1. `plan` drafts story / milestones / tasks locally, shows them, and registers issues only after approval.
 2. `build` starts one worker per ready task (own worktree + `task/<N>-slug` branch, or `task/<N>` when the title has no ASCII word; max 2 by default).
@@ -71,7 +83,7 @@ node <plugin-root>/scripts/issues.js codex-agents --cwd <repo> --apply
 
 ## More
 
-Personal cross-platform harness for Claude Code. The ideas of per-task worktree workers, issue-based coordination and a merge gate come from [ECC](https://github.com/affaan-m/ECC) (MIT); the code is written from scratch and contains none of ECC's.
+A personal cross-platform harness for Claude Code and Codex CLI. The ideas of per-task worktree workers, issue-based coordination and a merge gate come from [ECC](https://github.com/affaan-m/ECC) (MIT); the code is written from scratch and contains none of ECC's.
 Work is tracked as Git issues; a planning session becomes the orchestrator and runs one worker per task.
 Status: GitHub first. GitLab is not supported yet. The tests run in CI on Linux, macOS and Windows, but real use has only been checked on Linux. See the badge above for the current version.
 

@@ -14,6 +14,7 @@ const SECTIONS = {
   WORKER_FINISH: ['agents/worker.md', /^7\. Finish with a summary/, /^Right before the URL/],
   STEP4: [BUILD, /^4\. \*\*Verify by tier\*\*/, /^5\. /],
   STEP5: [BUILD, /^5\. \*\*Merge approval\.\*\*/, /^6\. /],
+  VERIFY_EXCEPTIONS: ['skills/build/references/verification.md', /^## Before the merge/, /^## After the merge/],
   STEP6: [BUILD, /^6\. \*\*After the merge:\*\*/, /^7\. /],
   NEVER: [BUILD, /^## Never/],
   REV_BRIEF: ['agents/reviewer.md', /^1\. Read the brief/, /^2\. /],
@@ -29,7 +30,7 @@ const sectionIn = (files, name) => {
   return cutSection(files[f] || '', start, end) || '';
 };
 const SEC = Object.fromEntries(Object.keys(SECTIONS).map(k => [k, k]));
-const { PLAN_DRAFT, PLAN_APPROVAL, WORKER_FINISH, STEP4, STEP5, STEP6, NEVER, REV_BRIEF, REV_S1, REV_S2, REV_REPORT, README_KO_MORE, README_EN_MORE, PRBODY_TEST } = SEC;
+const { PLAN_DRAFT, PLAN_APPROVAL, WORKER_FINISH, STEP4, STEP5, STEP6, VERIFY_EXCEPTIONS, NEVER, REV_BRIEF, REV_S1, REV_S2, REV_REPORT, README_KO_MORE, README_EN_MORE, PRBODY_TEST } = SEC;
 const EX = '동작이 바뀌지 않는 문서·테스트만 바뀜(두 manifest의 버전 줄은 제외)';
 
 // [section, phrase that must be present in that section, meaning]
@@ -49,15 +50,15 @@ const RULES = [
   [STEP5, '인수 기준에 실행 명령 없음', 'build: no run command in the criteria'],
   [NEVER, 'Exception: the run command that `plan` wrote in the task issue', 'build Never exception'],
   [STEP5, 'check that the change really is documentation or tests that change no behaviour', 'build judges the exemption'],
-  [STEP5, 'only a separate line `실행 확인 못 함: <reason>`', 'build reacts to the marker only'],
-  [STEP5, 'never auto-merge even in `auto-when-verified`', 'build: unrun never auto-merges'],
-  [STEP5, '실행 확인 없이 사용자가 받아들임: <reason>', 'build: accepted without a run check'],
+  [VERIFY_EXCEPTIONS, 'only a separate line `실행 확인 못 함: <reason>`', 'build reacts to the marker only'],
+  [VERIFY_EXCEPTIONS, 'never auto-merge even in `auto-when-verified`', 'build: unrun never auto-merges'],
+  [VERIFY_EXCEPTIONS, '실행 확인 없이 사용자가 받아들임: <reason>', 'build: accepted without a run check'],
   [STEP5, 'or that it gives `실행 확인 해당 없음: 실행할 동작 없는 규칙 문구, 검증은 문구 시험`', 'build wording-only sentence'],
   [STEP5, 'is not destructive, a remote write, a push or a delete', 'build safety: not destructive'],
   [STEP5, 'use it only when the author is an owner, member or collaborator', 'build safety: trusted author'],
   [STEP5, 'when in doubt do not run it and ask', 'build safety: ask when in doubt'],
   [STEP5, '`.haku/drafts/done/*.json`, and when they differ do not run it but ask', 'build compares with the approved draft'],
-  [STEP5, 'send-back means a follow-up task issue and takes the same path as accept', 'build: after-merge send-back path'],
+  [VERIFY_EXCEPTIONS, 'send-back means a follow-up task issue and takes the same path as accept', 'build: after-merge send-back path'],
   [PLAN_APPROVAL, 'the run command and expected output from its acceptance criteria', 'plan approval table shows the run command'],
   [PLAN_DRAFT, 'The command is shown at the approval screen', 'plan shows the command at approval'],
   [STEP4, 'the path of a file with the PR body (as data)', 'build gives the reviewer the PR body'],

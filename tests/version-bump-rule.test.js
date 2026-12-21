@@ -8,9 +8,9 @@ const { sec, pin, checkPinMutations } = require('./scenario-helpers');
 // The re-bump procedure lives only in build step 5; workers never bump. The last test proves each pin fails on a
 // copy of the file without its phrase.
 const S = {
-  APPROVAL: sec('skills/build/SKILL.md', /^5\. \*\*Merge approval\.\*\*/, /^6\. /),
+  APPROVAL: sec('skills/build/references/verification.md', /^## Before the merge/, /^## After the merge/),
   VERIFY: sec('skills/build/SKILL.md', /^   - \*\*T2:\*\*/, /^   - \*\*T3/),
-  WATCH: sec('skills/build/SKILL.md', /^10\. \*\*Waiting on state/, /^## /),
+  WATCH: sec('skills/build/references/waiting.md', /^10\. \*\*Waiting on state/, /^## /),
   LIGHT: sec('skills/build/SKILL.md', /^   - \*\*Light path:\*\*/, /^3\. /),
   WORKER: sec('agents/worker.md', /^- Never bump the version/, /^- A test never pins/)
 };
@@ -20,7 +20,7 @@ test('build step 5 bumps the version once, right before the merge approval quest
   pin(APPROVAL, /\*\*Version bump \(the only place this is written; workers never bump\):\*\*/);
   pin(APPROVAL, /right before the question \(or before an automatic merge\), merge the latest default branch into the task branch/);
   pin(APPROVAL, /run `node scripts\/bump-version\.js` \(base `origin\/<default branch>`\)/);
-  pin(APPROVAL, /changes only the version lines of the two manifests/);
+  pin(APPROVAL, /changes only the version lines of the three manifests/);
   pin(APPROVAL, /push only when it exits 0/);
   pin(APPROVAL, /`git merge origin\/<default branch> --no-edit`; bump only after a clean merge/);
   pin(APPROVAL, /If the merge conflicts, run `git merge --abort` and send it back to the worker as in step 10/);
@@ -57,7 +57,7 @@ test('the bump command is not spelled out as a step anywhere else in skills or a
     });
     walk(d);
   }
-  assert.deepStrictEqual(hits, ['skills/build/SKILL.md']);
+  assert.deepStrictEqual(hits, ['skills/build/references/verification.md']);
 });
 
 test('worker keeps the rule that tests never pin the version to one value', () => {

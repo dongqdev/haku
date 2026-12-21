@@ -524,7 +524,7 @@ test('an unusable maxWorkers in .haku/config.json is warned about and the defaul
 });
 
 test('build skill step 8 says the verification waiver needs the user\'s choice and the reason told to the user', () => {
-  const build = fs.readFileSync(path.join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8');
+  const build = fs.readFileSync(path.join(__dirname, '..', 'skills', 'build', 'references', 'workers.md'), 'utf8');
   assert.match(build, /`--verification-waived --reason <text> --user-approved` waives that one item, and only after the user chose it with a choice question, with the reason told to the user; when it exits 1 with `waiverCommentError` the cleanup is done and only the marker comment must be posted by hand, so do not run `worker-rm` again/);
   assert.strictEqual(build.split('--verification-waived').length - 1, 1, 'said once');
 });

@@ -264,7 +264,7 @@ test('getIssue asks for the url (the real gh answers only the fields it is asked
 test('the build skill explains the reconcile warnings that hold a parent back', () => {
   const fs = require('fs');
   const path = require('path');
-  const build = fs.readFileSync(path.join(__dirname, '..', 'skills', 'build', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  const build = fs.readFileSync(path.join(__dirname, '..', 'skills', 'build', 'references', 'verification.md'), 'utf8').replace(/\r\n/g, '\n');
   assert.match(build, /`child-not-listed` or `child-not-done`/);
   assert.match(build, /never close such a parent by hand/);
 });
